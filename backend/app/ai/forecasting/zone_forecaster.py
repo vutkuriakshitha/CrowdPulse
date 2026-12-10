@@ -2,8 +2,8 @@
 
 This is a transparent physics-style projection, not a trained TFT or GNN model:
 
-1. Local trend: each zone continues its *measured* density trend (people/m^2 per minute).
-   No trend measured means no change is assumed. Nothing is added from priors.
+1. Local trend: each zone continues its *measured* density trend (people/m^2 per minute),
+   damped by 0.8 per minute. No trend measured means no change is assumed.
 2. Spillover: when a zone is over its safe density, part of the excess spills into
    neighbouring zones each minute (mass is conserved: what leaves one zone enters others).
 3. Congestion feedback: above ~3.5 p/m^2 outflow is impeded, so density keeps building.
@@ -17,6 +17,8 @@ from typing import Dict, List
 from app.domain.entities.crowd import ZoneMetrics
 
 SPILL_THRESHOLD = 3.5   # p/m^2 above which a zone pushes people into neighbours
+TREND_DAMPING = 0.8     # per minute: a short clip's trend fades rather than running forever
+FREE_FLOW_DENSITY = 0.5 # p/m^2: rises below this level do not add risk
 SPILL_RATE = 0.05       # share of the excess that moves per minute
 MAX_DENSITY = 8.0       # physical ceiling for standing crowds
 
@@ -56,11 +58,15 @@ class ZoneGraphForecaster:
     ) -> Dict[str, Dict[int, float]]:
         horizons_min = horizons_min or [5, 10]
         net_flow = {z: s.inflow - s.outflow for z, s in states.items()}
+        damp = 1.0
         results: Dict[str, Dict[int, float]] = {z: {} for z in states}
 
         dens = {z: s.density for z, s in states.items()}
         for minute in range(1, max(horizons_min) + 1):
-            nxt = {z: d + net_flow.get(z, 0.0) for z, d in dens.items()}
+            # damped trend (Gardner & McKenzie): extrapolating a 1-minute clip's slope
+            # linearly for 10 minutes overstates it
+            damp *= TREND_DAMPING
+            nxt = {z: d + damp * net_flow.get(z, 0.0) for z, d in dens.items()}
             # spillover from over-threshold zones into monitored neighbours
             for z, d in dens.items():
                 excess = d - SPILL_THRESHOLD
@@ -82,5 +88,6 @@ class ZoneGraphForecaster:
         return results
 
     def surge_feature(self, current: float, forecasted: float) -> float:
-        """Predicted rise in density (p/m^2) over the horizon; 0 if flat or falling."""
-        return round(max(0.0, forecasted - current), 4)
+        """Predicted rise in density (p/m^2) above the free-walking level over the horizon.
+        0 if flat, falling, or still sparse (0.1 -> 0.4 p/m^2 is not a surge)."""
+        return round(max(0.0, forecasted - max(current, FREE_FLOW_DENSITY)), 4)

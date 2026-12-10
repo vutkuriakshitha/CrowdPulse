@@ -77,7 +77,13 @@ def test_measured_rising_trend_produces_surge():
     fc = ZoneGraphForecaster({})
     m = _m(20, 2.0, speed=0.8, samples=10, trend=0.1)  # +0.1 p/m^2 per minute
     out = fc.forecast({"Z": state_from_metrics("Z", m)}, [10])
-    assert abs(fc.surge_feature(2.0, out["Z"][10]) - 1.0) < 0.05
+    # damped trend: 0.1 * sum(0.8^k, k=1..10) = 0.357 p/m^2
+    assert abs(fc.surge_feature(2.0, out["Z"][10]) - 0.357) < 0.01
+
+
+def test_rise_that_stays_sparse_is_not_a_surge():
+    fc = ZoneGraphForecaster({})
+    assert fc.surge_feature(0.1, 0.45) == 0.0
 
 
 def test_density_trend_needs_enough_evidence():
@@ -93,3 +99,14 @@ def test_different_inputs_give_different_scores():
         eng.evaluate(_m(n, n / 10, speed=1.0, samples=10))[0].dcrs for n in (5, 12, 20, 28)
     }
     assert len(scores) == 4
+
+
+def test_motion_signals_use_person_height_and_running_pace():
+    from app.ai.perception.analytics import TrackSample, compute_zone_analytics
+
+    # one person, 170 px tall (=100 px/m), walking 130 px in 1 s = 1.3 m/s
+    seq = [TrackSample(1, "A", 100 + 130 * i, 300, float(i), 0.9, height_px=170) for i in range(4)]
+    out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 1})["A"]
+    assert abs(out["mean_speed"] - 1.3) < 0.05
+    assert out["abnormal_motion"] == 0.0  # walking, not running
+    assert out["group_cohesion"] == 0.0   # not measured, not invented

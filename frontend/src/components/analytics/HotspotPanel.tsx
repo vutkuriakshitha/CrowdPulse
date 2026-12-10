@@ -65,7 +65,9 @@ export function HotspotPanel() {
                     <RiskBadge band={r.band} score={r.current_dcrs} size="sm" />
                   </td>
                   <td className="text-right font-mono">{Number(r.current_density ?? 0).toFixed(2)}</td>
-                  <td className="text-right font-mono">{Number(r.historical_score ?? 0).toFixed(2)}</td>
+                  <td className="text-right font-mono" title={r.history_samples ? `Average of ${r.history_samples} saved risk scores` : "No saved history yet"}>
+                    {r.historical_score == null ? <span className="text-mist">—</span> : Number(r.historical_score).toFixed(2)}
+                  </td>
                   <td className="max-w-[340px] text-sm text-ink">{r.recommendation}</td>
                 </tr>
               ))}

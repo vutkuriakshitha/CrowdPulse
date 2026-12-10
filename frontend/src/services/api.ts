@@ -272,7 +272,9 @@ export type HotspotRow = {
   rank: number;
   zone_code: string;
   zone_name: string;
-  historical_score: number;
+  /** Average saved DCRS / 100 for the zone; null until the zone has saved history. */
+  historical_score: number | null;
+  history_samples?: number;
   rank_score: number;
   current_density: number;
   current_dcrs: number;

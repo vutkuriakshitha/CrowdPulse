@@ -16,6 +16,25 @@ class TrackSample:
     y: float
     time_sec: float
     confidence: float
+    # person box height in px; used to convert px -> metres (an adult is ~1.7 m tall)
+    height_px: float = 0.0
+
+
+PERSON_HEIGHT_M = 1.7
+RUNNING_SPEED_MPS = 2.5   # faster than a brisk walk: people are running
+MAX_SAMPLE_GAP_SEC = 1.0  # longer gaps: the ID match is a guess, so no speed from it
+
+
+def px_per_meter(a: "TrackSample", b: "TrackSample", fallback: float) -> float:
+    hs = [h for h in (a.height_px, b.height_px) if h and h > 8]
+    return (float(np.mean(hs)) / PERSON_HEIGHT_M) if hs else fallback
+
+
+def running_share(speeds: list[float]) -> float:
+    """Share of motion samples at running pace (a panic / crush-escape signal)."""
+    if len(speeds) < 2:
+        return 0.0
+    return float(np.mean(np.asarray(speeds) > RUNNING_SPEED_MPS))
 
 
 def compute_zone_analytics(
@@ -47,8 +66,10 @@ def compute_zone_analytics(
         zone_time: dict[str, float] = defaultdict(float)
         for a, b in zip(seq, seq[1:]):
             dt = max(b.time_sec - a.time_sec, 1e-3)
+            if dt > MAX_SAMPLE_GAP_SEC:
+                continue
             dist_px = float(np.hypot(b.x - a.x, b.y - a.y))
-            speed_mps = (dist_px / pixels_per_meter) / dt
+            speed_mps = (dist_px / px_per_meter(a, b, pixels_per_meter)) / dt
             heading = float(np.arctan2(b.y - a.y, b.x - a.x))
             zc = b.zone_code or a.zone_code
             if not zc:
@@ -78,10 +99,11 @@ def compute_zone_analytics(
             opposing = float(np.clip(1.0 - R, 0.0, 1.0))
         # congestion: high density + low speed
         congestion = float(np.clip((density / 4.0) * (1.0 - min(mean_speed / 1.2, 1.0)), 0.0, 1.0))
-        # abnormal motion: speed variance
-        abnormal = float(np.clip(np.std(sp) / 1.0, 0.0, 1.0)) if len(sp) >= 2 else 0.0
-        # group cohesion proxy: inverse of spatial spread is hard here; use dwell consistency
-        cohesion = float(np.clip(np.mean(dwell[code]) / 5.0, 0.0, 1.0)) if dwell.get(code) else 0.0
+        # abnormal motion: share of people moving at running pace
+        abnormal = running_share(sp)
+        # group cohesion is not measured yet (the old value was just track duration / 5 s,
+        # which reached 1.0 for anyone visible for 5 s). Report 0 rather than a fake signal.
+        cohesion = 0.0
         # exit pressure proxy: density * opposing
         exit_pressure = float(np.clip(density / 3.0 + opposing * 0.5, 0.0, 2.0))
 

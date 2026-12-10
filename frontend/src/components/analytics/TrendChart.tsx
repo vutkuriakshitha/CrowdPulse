@@ -40,9 +40,9 @@ export function TrendChart({ height = 280 }: { height?: number }) {
     };
   }, []);
 
-  // The backend invents a projected line ("synthetic_twin") when nothing has been measured.
-  // Never plot that as if it were real: show an empty state instead.
-  const measured = !!data && !String(data.source || "").startsWith("synthetic");
+  // Only measured series are plotted. The backend returns source "none" with no points
+  // when a zone has no history (older backends sent a made-up "synthetic_twin" line).
+  const measured = !!data && data.source !== "none" && !String(data.source || "").startsWith("synthetic");
   const points = measured ? data?.points || [] : [];
 
   return (

@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.ai.perception.analytics import TrackSample, compute_zone_analytics
+from app.ai.perception.analytics import PERSON_HEIGHT_M, TrackSample, compute_zone_analytics, running_share
 from app.ai.perception.detector import PersonDetector, get_person_detector
 from app.ai.perception.static_filter import suppress_static_detections
 from app.ai.perception.density_counter import get_density_counter, heatmap_overlay, resize_density
@@ -607,6 +607,7 @@ def process_video_file(
                     y=foot[1],
                     time_sec=t_sec,
                     confidence=t.confidence,
+                    height_px=float(t.bbox[3] - t.bbox[1]),
                 )
             )
             prev = prev_centroids.get(t.track_id)
@@ -614,7 +615,8 @@ def process_video_file(
             if prev and (t_sec - prev[2]) <= 1.0:
                 dt = max(t_sec - prev[2], 1e-3)
                 dist = float(np.hypot(foot[0] - prev[0], foot[1] - prev[1]))
-                speed = (dist / 25.0) / dt
+                ppm = max(float(t.bbox[3] - t.bbox[1]), 8.0) / PERSON_HEIGHT_M
+                speed = (dist / ppm) / dt
                 frame_speeds.append(speed)
                 frame_headings.append(float(np.arctan2(foot[1] - prev[1], foot[0] - prev[0])))
             prev_centroids[t.track_id] = (foot[0], foot[1], t_sec)
@@ -778,7 +780,7 @@ def process_video_file(
                 "mean_speed": round(msp, 3),
                 "opposing_flow": round(opp, 3),
                 "congestion_index": round(float(np.clip((dens / 4.0) * (1.0 - min(msp / 1.2, 1.0)), 0.0, 1.0)), 3),
-                "abnormal_motion": round(float(np.clip(np.std(sp_l) / 1.0, 0.0, 1.0)) if len(sp_l) >= 2 else 0.0, 3),
+                "abnormal_motion": round(running_share(sp_l), 3),
                 "group_cohesion": 0.0,
                 "exit_pressure": round(float(np.clip(dens / 3.0 + opp * 0.5, 0.0, 2.0)), 3),
                 "avg_confidence": 0.0,

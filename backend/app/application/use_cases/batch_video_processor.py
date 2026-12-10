@@ -145,9 +145,10 @@ def process_tagged_video_sync(
                 if t.track_id in prev_centroids and (t_sec - prev_centroids[t.track_id][2]) <= 1.0:
                     px, py, pt = prev_centroids[t.track_id]
                     dt = max(t_sec - pt, 1e-3)
-                    # Ground proxy: normalize by frame height (assuming ~15m vertical FOV)
+                    # px -> m from the person's own box height (adult ~1.7 m)
                     dist_px = float(np.hypot(c_x - px, c_y - py))
-                    dist_m = (dist_px / max(height, 1)) * 15.0
+                    ppm = max(float(t.bbox[3] - t.bbox[1]), 8.0) / 1.7
+                    dist_m = dist_px / ppm
                     speed = max(0.0, min(dist_m / dt, 4.0))
                     heading = float(np.arctan2(c_y - py, c_x - px))
                     frame_speeds.append(speed)

@@ -3,14 +3,15 @@
 
 from __future__ import annotations
 
-import math
+import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.risk.dcrs import DCRSEngine
+from app.ai.risk.zone_metrics import build_zone_metrics
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.models import (
     DetectionRunModel,
@@ -27,18 +28,14 @@ def _band(dcrs: float) -> str:
     return _risk.band(dcrs).value
 
 
-def _estimate_dcrs(density: float, exit_pressure: float = 0.4) -> float:
-    """Level-A chart estimate when per-frame DCRS is unavailable."""
-    density_norm = min(2.0, density / 4.0)
-    logit = (
-        -2.2
-        + 1.4 * density_norm
-        + 1.3 * min(2.0, exit_pressure)
-        + 0.6 * 0.45
+def _density_only_dcrs(count: int, density: float) -> float:
+    """DCRS for one timeline sample using the live engine, from that sample's count and
+    density only (per-sample motion is not stored, so motion terms are left out)."""
+    m = build_zone_metrics(
+        str(uuid4()), timestamp=time.time(), count=count, density=density, mean_speed=None
     )
-
-    dcrs = 100.0 / (1.0 + math.exp(-max(min(logit, 20.0), -20.0)))
-    return round(dcrs, 2)
+    risk, _, _ = _risk.evaluate(m)
+    return round(risk.dcrs, 2)
 
 
 def _get_dcrs_value(card) -> float:
@@ -55,29 +52,37 @@ def _get_dcrs_value(card) -> float:
 
 @router.get("/hotspots")
 async def historical_hotspots(db: AsyncSession = Depends(get_db)):
-    """Rank zones by blended historical hotspot prior + live risk."""
-    rows = []
+    """Rank monitored zones by live risk, with their real history from saved risk snapshots.
 
+    historical_score = average saved DCRS / 100 for the zone (None until it has history).
+    Nothing is assumed per zone.
+    """
+    hist_rows = await db.execute(
+        select(
+            RiskSnapshotModel.zone_id,
+            func.avg(RiskSnapshotModel.dcrs),
+            func.count(RiskSnapshotModel.id),
+        ).group_by(RiskSnapshotModel.zone_id)
+    )
+    history = {str(zid): (float(avg or 0.0), int(n or 0)) for zid, avg, n in hist_rows.all()}
+
+    rows = []
     for z in twin_store.venue.get("zones") or []:
         zid = z["id"]
         m = twin_store.metrics.get(zid)
-
         if not m:
             continue
 
         risk_card = twin_store.latest_risks.get(zid) or {}
         risk_data = risk_card.get("risk") or {}
-
         dcrs = _get_dcrs_value(risk_card)
-
-        if not dcrs:
-            dcrs = _estimate_dcrs(m.density, m.exit_pressure)
-
         band = risk_data.get("band") or _band(dcrs)
-        hist = float(m.historical_hotspot)
 
+        avg, n = history.get(str(zid), (0.0, 0))
+        hist = round(avg / 100.0, 4) if n else None
         live_factor = min(1.0, dcrs / 100.0)
-        rank_score = round(0.55 * hist + 0.45 * live_factor, 4)
+        rank_score = round(0.55 * hist + 0.45 * live_factor, 4) if hist is not None else round(live_factor, 4)
+        congestion = max(0.0, min(1.0, (m.density / 4.0) * (1.0 - min(m.mean_speed / 1.2, 1.0))))
 
         rows.append(
             {
@@ -85,6 +90,7 @@ async def historical_hotspots(db: AsyncSession = Depends(get_db)):
                 "zone_code": z["code"],
                 "zone_name": z["name"],
                 "historical_score": hist,
+                "history_samples": n,
                 "rank_score": rank_score,
                 "current_density": round(m.density, 3),
                 "current_dcrs": round(dcrs, 2),
@@ -92,28 +98,24 @@ async def historical_hotspots(db: AsyncSession = Depends(get_db)):
                 "mean_speed": round(m.mean_speed, 3),
                 "opposing_flow": round(m.opposing_flow, 3),
                 "exit_pressure": round(m.exit_pressure, 3),
-                "congestion_index": round(m.forecast_surge, 3),
+                "congestion_index": round(congestion, 3),
+                "forecast_rise": round(m.forecast_surge, 3),
                 "recommendation": (
                     "Pre-stage marshals and open secondary exit 15m before peak"
-                    if hist >= 0.4 or dcrs >= 60 or m.density >= 2.0
+                    if (hist or 0) >= 0.6 or dcrs >= 60 or m.density >= 2.0
                     else "Monitor with standard staffing"
                 ),
             }
         )
 
-    rows.sort(
-        key=lambda r: (r["rank_score"], r["current_dcrs"]),
-        reverse=True,
-    )
-
+    rows.sort(key=lambda r: (r["rank_score"], r["current_dcrs"]), reverse=True)
     for i, row in enumerate(rows, start=1):
         row["rank"] = i
 
-    # Persist / refresh historical_hotspots table for audit.
+    # Persist the ranking for audit.
     try:
         for row_data in rows:
             zid = UUID(str(row_data["zone_id"]))
-
             existing = await db.execute(
                 select(HistoricalHotspotModel)
                 .where(
@@ -122,9 +124,7 @@ async def historical_hotspots(db: AsyncSession = Depends(get_db)):
                 )
                 .limit(1)
             )
-
             row = existing.scalars().first()
-
             if row:
                 row.score = float(row_data["rank_score"])
                 row.sample_count = int(row.sample_count or 0) + 1
@@ -138,16 +138,11 @@ async def historical_hotspots(db: AsyncSession = Depends(get_db)):
                         sample_count=1,
                     )
                 )
-
         await db.commit()
-
     except Exception:  # noqa: BLE001
         await db.rollback()
 
-    return {
-        "hotspots": rows,
-        "count": len(rows),
-    }
+    return {"hotspots": rows, "count": len(rows)}
 
 
 @router.get("/trends")
@@ -158,8 +153,8 @@ async def crowd_trends(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    """Density/DCRS trend — prefers latest video detection timeline,
-    else synthetic twin series.
+    """Density/DCRS trend from the latest detection run, else saved risk snapshots,
+    else an empty series (never synthetic data).
     """
     zones = twin_store.venue.get("zones") or []
     code_to_zone = {z["code"]: z for z in zones}
@@ -199,31 +194,21 @@ async def crowd_trends(
 
     if run and run.timeline:
         points = []
-
+        # Same people-per-m² scale the live twin uses for this zone (count -> density).
         m = twin_store.metrics.get(zid) if zid else None
-        exit_p = float(m.exit_pressure) if m else 0.4
+        per_person = (m.density / m.count) if (m and m.count) else (1.0 / max(6.0, min(area * 0.08, 20.0)))
 
         for p in run.timeline:
             counts = p.get("zone_counts") or {}
-            count = int(counts.get(zone_code, p.get("count") or 0))
-
-            # FOV-ish density consistent with Level A process_video heuristic.
-            fov = max(6.0, min(area * 0.08, 20.0))
-            density = round(count / fov, 3)
-            dcrs = _estimate_dcrs(density, exit_p)
-
+            if zone_code not in counts:
+                continue  # this zone was not in view in that run
+            count = int(counts.get(zone_code) or 0)
+            density = round(count * per_person, 3)
             points.append(
                 {
-                    "t": round(
-                        float(
-                            p.get("time_sec")
-                            or p.get("frame_index")
-                            or 0
-                        ),
-                        2,
-                    ),
+                    "t": round(float(p.get("time_sec") or p.get("frame_index") or 0), 2),
                     "density": density,
-                    "dcrs": dcrs,
+                    "dcrs": _density_only_dcrs(count, density),
                     "count": count,
                 }
             )
@@ -235,8 +220,8 @@ async def crowd_trends(
                 "run_id": str(run.id),
                 "points": points,
                 "series": {
-                    "density": "people/m² (FOV)",
-                    "dcrs": "estimated from density",
+                    "density": "people/m² per analysed frame",
+                    "dcrs": "risk from that frame's density (motion not included)",
                 },
             }
 
@@ -280,46 +265,11 @@ async def crowd_trends(
                 },
             }
 
-    # 3. Synthetic series seeded from live twin (demo when no video processed).
-    m = twin_store.metrics.get(zid) if zid else None
-
-    base_d = float(m.density) if m else 2.0
-    base_p = float(m.exit_pressure) if m else 0.4
-
-    card = twin_store.latest_risks.get(zid) if zid else None
-    base_dcrs = _get_dcrs_value(card)
-
-    if not base_dcrs:
-        base_dcrs = _estimate_dcrs(base_d, base_p)
-
-    points = []
-
-    for i in range(16):
-        density = round(
-            max(0.2, base_d * (0.7 + i * 0.04)),
-            3,
-        )
-
-        dcrs = round(
-            min(99.0, base_dcrs * (0.65 + i * 0.03)),
-            2,
-        )
-
-        points.append(
-            {
-                "t": i,
-                "density": density,
-                "dcrs": dcrs,
-            }
-        )
-
+    # 3. No measured history: say so instead of drawing a made-up curve.
     return {
-        "source": "synthetic_twin",
+        "source": "none",
         "zone_code": zone_code,
-        "points": points,
-        "series": {
-            "density": "projected from twin",
-            "dcrs": "projected from twin",
-        },
-        "hint": "Process a CCTV clip to replace this with detection-run trends.",
+        "points": [],
+        "series": {},
+        "hint": "No trend yet for this zone. Process a CCTV clip that covers it to see a measured trend.",
     }
