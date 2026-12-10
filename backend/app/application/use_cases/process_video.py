@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.ai.perception.video_processor import process_video_file, result_to_dict
 from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
 from app.ai.risk.zone_metrics import build_zone_metrics
+from app.infrastructure.persistence.repository import upsert_alerts
 from app.infrastructure.persistence.models import (
     AlertModel,
     DetectionRunModel,
@@ -136,31 +137,7 @@ class ProcessVideoUseCase:
                     source="video",
                 )
             )
-        for alert in risk_result.get("alerts", []):
-            expl = alert.get("explanation")
-            if isinstance(expl, str):
-                expl_payload = {
-                    "narrative": expl,
-                    "actions": alert.get("actions"),
-                    "rationale": alert.get("rationale"),
-                }
-            else:
-                expl_payload = {
-                    **(expl or {}),
-                    "actions": alert.get("actions"),
-                    "rationale": alert.get("rationale"),
-                }
-            self.session.add(
-                AlertModel(
-                    id=UUID(alert["id"]),
-                    zone_id=UUID(alert["zone_id"]),
-                    severity=alert.get("severity") or "warning",
-                    status="open",
-                    dcrs=float(alert["dcrs"]),
-                    band=str(alert["band"]),
-                    explanation=expl_payload,
-                )
-            )
+        await upsert_alerts(self.session, risk_result.get("alerts") or [])
 
     async def execute(
         self,

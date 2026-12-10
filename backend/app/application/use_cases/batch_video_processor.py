@@ -32,6 +32,7 @@ from app.infrastructure.persistence.models import (
     BatchVideoItemModel,
     VenueModel,
 )
+from app.infrastructure.persistence.repository import upsert_alerts
 from app.infrastructure.persistence.seed import VENUE_ID, get_demo_venue
 from app.infrastructure.persistence.twin_store import twin_store
 
@@ -382,7 +383,14 @@ async def run_batch_job(
 
     # Evaluate venue risk across all scored zones and produce recommendations
     risk_uc = EvaluateVenueRiskUseCase()
-    risk_uc.execute(clear_alerts=True)
+    risk_result = risk_uc.execute(clear_alerts=True)
+    # Store the alerts this batch raised (they used to live only in memory)
+    try:
+        async with SessionLocal() as session:
+            await upsert_alerts(session, risk_result.get("alerts") or [])
+            await session.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("Batch job %s: could not persist alerts", batch_id)
     logger.info(
         "Batch job %s complete: %d ok, %d failed. Monitored zones updated.",
         batch_id,
