@@ -318,6 +318,10 @@ def _draw_density(frame: np.ndarray, den: np.ndarray, total: float, zone_counts:
     return out
 
 
+# why the dense-crowd counter could not be used in the last run (shown as a warning)
+_DENSITY_STATUS: dict[str, str] = {}
+
+
 def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int):
     """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense."""
     mode = (mode or "auto").lower()
@@ -327,6 +331,7 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         counter = get_density_counter()
     except Exception as exc:  # weights missing / no internet / torch problem
         logger.warning("pipeline.mode density counter unavailable (%s) -> using person detection", exc)
+        _DENSITY_STATUS["unavailable"] = str(exc)
         return False, None
     if mode == "density":
         return True, counter
@@ -440,6 +445,7 @@ def process_video_file(
 
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
+    _DENSITY_STATUS.clear()
     use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
@@ -720,6 +726,12 @@ def process_video_file(
                 "Counted with the fallback OpenCV HOG detector because YOLO is not installed. "
                 "HOG misses small, seated and partly hidden people, so counts are likely too low. "
                 "Install YOLO: pip install -r requirements-ml.txt"
+            )
+        if _DENSITY_STATUS.get("unavailable"):
+            warnings.append(
+                "Dense-crowd counting is unavailable (PyTorch / DM-Count weights not installed), so people "
+                "were counted one box at a time. In packed crowds (temple queues, Hajj, festivals) this "
+                "counts far too few. Install: pip install -r requirements-ml.txt"
             )
         if processed > 0 and not any(raw for raw in (tp.raw_count for tp in timeline)):
             warnings.append(

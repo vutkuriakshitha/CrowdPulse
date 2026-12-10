@@ -51,7 +51,7 @@ def test_smooth_counts_removes_single_sample_spikes():
 
 def test_counts_stay_stable_through_misses_and_ghosts(tmp_path):
     res = process_video_file(
-        _clip(tmp_path), detector=ScriptedDetector(), max_frames=30, static_filter=False
+        _clip(tmp_path), detector=ScriptedDetector(), max_frames=30, static_filter=False, count_mode="detect"
     )
     counts = [tp.count for tp in res.timeline]
     assert len(counts) == 30
