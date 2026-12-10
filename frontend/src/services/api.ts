@@ -425,6 +425,10 @@ export type DetectionResult = {
   tracker?: string;
   empty_detections?: boolean;
   warning?: string | null;
+  /** e.g. "high: person detection agrees with the density-map cross-check" */
+  count_confidence?: string;
+  /** why density-map or person detection was chosen for this clip */
+  count_mode_reason?: string;
   summary: {
     max_count: number;
     avg_count: number;

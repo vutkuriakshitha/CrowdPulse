@@ -238,6 +238,8 @@ class RunPipelineUseCase:
                 "twin": twin,
                 "empty_detections": process.get("empty_detections"),
                 "warning": process.get("warning"),
+                "count_confidence": process.get("count_confidence"),
+                "count_mode_reason": process.get("count_mode_reason"),
                 "annotated_url": process.get("annotated_url"),
                 "preview_url": process.get("preview_url"),
                 "flow": [

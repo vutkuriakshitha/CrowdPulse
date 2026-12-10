@@ -16,8 +16,15 @@ _spec.loader.exec_module(ev)
 
 def test_mot_gt_counts_heads_per_frame_and_skips_ignored(tmp_path):
     p = tmp_path / "gt.txt"
-    p.write_text("1,1,10,10,5,5,1,1,1\n1,2,20,20,5,5,1,1,1\n1,3,30,30,5,5,0,1,1\n2,1,11,10,5,5,1,1,1\n")
+    p.write_text(
+        "1,1,10,10,5,5,1,1,1\n"   # visible pedestrian
+        "1,2,20,20,5,5,1,1,0\n"   # occluded pedestrian: still a person
+        "1,3,30,30,5,5,0,1,1\n"   # flag 0: not considered
+        "1,4,40,40,5,5,1,3,1\n"   # class 3 ignore (statue / print)
+        "2,1,11,10,5,5,1,2,1\n"   # static person
+    )
     assert ev.load_mot_counts(p) == {1: 2, 2: 1}
+    assert ev.load_mot_counts(p, visible_only=True) == {1: 1, 2: 1}
 
 
 def test_mall_gt(tmp_path):

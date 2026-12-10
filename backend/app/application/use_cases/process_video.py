@@ -306,6 +306,8 @@ class ProcessVideoUseCase:
                 "preview_url": preview_url,
                 # every honest caveat about this count (fallback detector, nothing found, sparse sampling)
                 "warnings": list(result.warnings),
+                "count_confidence": result.count_confidence,
+                "count_mode_reason": result.count_mode_reason,
                 "warning": " ".join(result.warnings) or None,
             }
         except (FileNotFoundError, ValueError):

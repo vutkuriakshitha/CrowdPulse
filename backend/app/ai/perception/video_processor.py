@@ -60,6 +60,8 @@ class VideoDetectionResult:
     preview_path: str | None = None
     sample_gap_sec: float = 0.0
     warnings: list[str] = field(default_factory=list)
+    count_confidence: str = ""
+    count_mode_reason: str = ""
 
 
 def smooth_counts(values: list[int], window: int = 3) -> list[int]:
@@ -322,8 +324,38 @@ def _draw_density(frame: np.ndarray, den: np.ndarray, total: float, zone_counts:
 _DENSITY_STATUS: dict[str, str] = {}
 
 
-def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int):
-    """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense."""
+def decide_count_mode(density_est: float, detect_est: float | None, switch_count: float) -> tuple[bool, str]:
+    """Pick density-map counting or person detection for an unseen clip.
+
+    * very dense (>= switch_count by the density map): density map
+    * a real crowd (>= 30) where the detector finds under 70% of the density estimate:
+      people are too small / occluded for boxes, so use the density map
+    * otherwise detection (boxes, tracking, speeds work best on sparse scenes)
+    """
+    if density_est >= switch_count:
+        return True, f"dense crowd (~{density_est:.0f} people)"
+    if detect_est is not None and density_est >= 30 and detect_est < 0.7 * density_est:
+        return True, f"detector sees {detect_est:.0f} of ~{density_est:.0f} people (occlusion)"
+    return False, f"sparse enough for person detection (~{density_est:.0f} people)"
+
+
+def count_confidence(use_density: bool, density_est: float | None, detect_est: float | None, backend: str) -> str:
+    """Plain-language confidence of the people count, shown with the result."""
+    if use_density:
+        return "medium: density-map estimate (typically within 10-20% on dense crowds)"
+    if density_est is None:
+        if backend != "ultralytics-yolo":
+            return "low: HOG fallback detector, no cross-check available"
+        return "medium: person detection, no density cross-check (PyTorch counter not loaded)"
+    if density_est < 3 or (detect_est is not None and 0.8 <= (detect_est + 0.5) / (density_est + 0.5) <= 1.25):
+        return "high: person detection agrees with the density-map cross-check"
+    return "medium: person detection and density cross-check differ by more than 20%"
+
+
+def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int,
+                       det: PersonDetector | None = None):
+    """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense
+    or the detector clearly misses people that the density map sees."""
     mode = (mode or "auto").lower()
     if mode == "detect":
         return False, None
@@ -337,23 +369,32 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         return True, counter
     # auto: probe at 25%, 50%, 75% of the clip
     estimates: list[float] = []
+    det_counts: list[float] = []
     for frac in (0.25, 0.5, 0.75):
         if total > 0:
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
         ok, f = cap.read()
         if not ok or f is None:
             continue
-        n, _ = counter.estimate(_maybe_downscale(f))
+        small = _maybe_downscale(f)
+        n, _ = counter.estimate(small)
         estimates.append(n)
+        if det is not None:
+            det_counts.append(float(len(det.detect(small))))
         if total <= 0:
             break
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
     if not estimates:
         return False, None
     est = float(np.median(estimates))
-    use = est >= settings.density_switch_count
-    logger.info("pipeline.mode auto probe estimates=%s median=%.0f threshold=%s -> %s",
-                [int(e) for e in estimates], est, settings.density_switch_count, "DENSITY" if use else "detect")
+    det_est = float(np.median(det_counts)) if det_counts else None
+    use, reason = decide_count_mode(est, det_est, settings.density_switch_count)
+    _DENSITY_STATUS["density_est"] = f"{est:.1f}"
+    if det_est is not None:
+        _DENSITY_STATUS["detect_est"] = f"{det_est:.1f}"
+    _DENSITY_STATUS["reason"] = reason
+    logger.info("pipeline.mode auto probe density=%s detect=%s -> %s (%s)",
+                [int(e) for e in estimates], det_counts, "DENSITY" if use else "detect", reason)
     return use, counter if use else None
 
 
@@ -446,7 +487,7 @@ def process_video_file(
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
     _DENSITY_STATUS.clear()
-    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height)
+    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height, det)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -851,6 +892,14 @@ def process_video_file(
         preview_path=preview_path,
         sample_gap_sec=round(sample_gap, 3),
         warnings=warnings,
+        count_confidence=count_confidence(
+            use_density,
+            float(_DENSITY_STATUS["density_est"]) if "density_est" in _DENSITY_STATUS else None,
+            float(_DENSITY_STATUS["detect_est"]) if "detect_est" in _DENSITY_STATUS else None,
+            det.info.backend,
+        ),
+        count_mode_reason=_DENSITY_STATUS.get("reason", "density counter unavailable"
+                                              if "unavailable" in _DENSITY_STATUS else "fixed count mode"),
     )
 
 
@@ -873,6 +922,8 @@ def result_to_dict(result: VideoDetectionResult) -> dict:
         "sample_boxes": result.sample_boxes,
         "sample_gap_sec": result.sample_gap_sec,
         "warnings": result.warnings,
+        "count_confidence": result.count_confidence,
+        "count_mode_reason": result.count_mode_reason,
         "annotated_path": result.annotated_path,
         "preview_path": result.preview_path,
     }

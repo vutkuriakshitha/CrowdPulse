@@ -487,7 +487,21 @@ export function VideoUploadPanel({
               <span className="chip">
                 Engine <b className="font-mono text-ink">{lastResult.backend}/{lastResult.engine}</b>
               </span>
+              {lastResult.count_confidence && (
+                <span
+                  className={`chip ${lastResult.count_confidence.startsWith("high") ? "!border-signal-green/40 !bg-tint-green !text-signal-green" : lastResult.count_confidence.startsWith("low") ? "!border-signal-red/40 !bg-tint-red !text-signal-red" : "!border-signal-yellow/40 !bg-tint-yellow !text-signal-yellow"}`}
+                  title={lastResult.count_mode_reason || undefined}
+                >
+                  Count confidence: <b className="ml-1">{lastResult.count_confidence.split(":")[0]}</b>
+                </span>
+              )}
             </div>
+            {lastResult.count_confidence && (
+              <p className="text-xs text-mist">
+                {lastResult.count_confidence.split(":").slice(1).join(":").trim()}
+                {lastResult.count_mode_reason ? ` · Mode chosen because: ${lastResult.count_mode_reason}` : ""}
+              </p>
+            )}
 
             {zoneEntries.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

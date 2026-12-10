@@ -84,3 +84,15 @@ def test_tiles_cover_frame_and_merge_duplicates():
     merged = tiled_detect(frame, fake, tile=640, overlap=0.25, iou_thr=0.45)
     assert len(merged) >= 2  # full-frame person kept + small people found only by tiles
     assert len(_nms(merged + merged, 0.45)) == len(merged)
+
+
+def test_count_mode_decision_for_unseen_videos():
+    from app.ai.perception.video_processor import count_confidence, decide_count_mode
+
+    assert decide_count_mode(400, 60, 150)[0] is True      # packed crowd
+    assert decide_count_mode(80, 30, 150)[0] is True       # detector misses occluded people
+    assert decide_count_mode(80, 72, 150)[0] is False      # detector agrees: keep boxes + tracking
+    assert decide_count_mode(8, 2, 150)[0] is False        # near-empty scene
+    assert count_confidence(False, 20, 19, "ultralytics-yolo").startswith("high")
+    assert count_confidence(False, None, None, "opencv").startswith("low")
+    assert count_confidence(True, 500, 40, "ultralytics-yolo").startswith("medium")

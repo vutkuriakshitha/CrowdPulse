@@ -44,15 +44,23 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
 # ----------------------------------------------------------------------------- ground truth
-def load_mot_counts(path: Path) -> dict[int, int]:
-    """MOT-format gt.txt (frame,id,x,y,w,h,flag,class,visibility...): heads per frame.
-    Rows with flag 0 (ignored regions) are skipped."""
+def load_mot_counts(path: Path, visible_only: bool = False) -> dict[int, int]:
+    """MOT / CroHD gt.txt: frame,id,x,y,w,h,flag,class,visibility -> people per frame.
+
+    Counted: class 1 pedestrian, 2 static person, 4 person on vehicle. Skipped: flag 0 and
+    class 3 ("ignore", e.g. statues and faces printed on clothing). Occluded heads (visibility 0)
+    are still people in the crowd and are counted unless visible_only=True.
+    """
     counts: dict[int, int] = {}
     for line in Path(path).read_text().splitlines():
-        parts = line.strip().split(",")
+        parts = [x.strip() for x in line.split(",")]
         if len(parts) < 6:
             continue
-        if len(parts) >= 7 and parts[6].strip() in ("0", "0.0"):
+        if len(parts) >= 7 and parts[6] in ("0", "0.0"):
+            continue
+        if len(parts) >= 8 and parts[7] not in ("", "-1") and int(float(parts[7])) == 3:
+            continue
+        if visible_only and len(parts) >= 9 and float(parts[8]) <= 0:
             continue
         f = int(float(parts[0]))
         counts[f] = counts.get(f, 0) + 1
