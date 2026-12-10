@@ -39,6 +39,13 @@ export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?:
                   <div className="mt-0.5 text-xs text-mist">
                     {z.metrics.count} people · {z.metrics.density.toFixed(2)} /m² · {z.metrics.mean_speed.toFixed(2)} m/s
                   </div>
+                  {z.timing?.minutes_to_critical != null && (
+                    <div className="mt-0.5 text-xs font-semibold text-signal-red">
+                      {z.timing.minutes_to_critical === 0
+                        ? `At crush-risk density (${z.timing.critical_density}+ /m²)`
+                        : `Crush-risk density in about ${z.timing.minutes_to_critical} min`}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <RiskBadge band={band} score={z.risk.dcrs} />

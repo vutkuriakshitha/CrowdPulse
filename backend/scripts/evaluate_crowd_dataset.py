@@ -1,25 +1,26 @@
-"""Check CrowdPulse's people counts against a public crowd dataset with ground truth.
+"""Check CrowdPulse's people counts against crowd VIDEO datasets with per-frame ground truth.
 
-Works with the Kaggle copies of the common dense-crowd datasets (download them yourself;
-check each dataset's licence on its Kaggle page first):
+Video datasets on Kaggle (download yourself; check each licence on its Kaggle page first):
 
-  ShanghaiTech  images/IMG_1.jpg + ground-truth/GT_IMG_1.mat   (Part A = dense, Part B = street)
-  UCF-QNRF      img_0001.jpg + img_0001_ann.mat                  (very dense, up to ~12k people)
-  JHU-Crowd++   images/0001.jpg + gt/0001.txt                     (one head per line)
-  Mall          frames/seq_000001.jpg + mall_gt.mat               (shopping mall CCTV, 2000 frames)
-  CSV           any folder of images + a CSV with columns: filename,count
+  CroHD / Head Tracking 21   dense crowds (50-260 people per frame), Full-HD video split into
+                             frames img1/000001.jpg + gt/gt.txt (MOT format, one head per row)
+  Mall dataset               shopping-mall CCTV, 2000 frames + mall_gt.mat (count per frame)
+  Any .mp4/.avi              with an optional MOT-format gt.txt
 
-It counts every image with the same engine the platform uses: the DM-Count density-map
-counter when PyTorch is installed, otherwise the person detector (YOLO, or HOG fallback).
-It prints MAE / RMSE overall and per crowd size, and writes a per-image CSV.
+HAJJv2 and "Abnormal High-density Crowds" have behaviour labels, not head counts: upload those
+clips on the Video Upload page to see the alerts; they can't be scored here.
 
-  python scripts/evaluate_crowd_dataset.py --images path/to/part_A/test_data/images --limit 50
-  python scripts/evaluate_crowd_dataset.py --images frames --mall-gt mall_gt.mat
-  python scripts/evaluate_crowd_dataset.py --images imgs --csv counts.csv
+It counts frames with the same engine the platform uses: the DM-Count density-map counter
+when PyTorch is installed, otherwise the person detector (YOLO, or HOG fallback), and
+prints MAE / RMSE overall and per crowd size, plus a per-frame CSV.
 
-Turn the same images into a video you can upload on the Video Upload page:
+  python scripts/evaluate_crowd_dataset.py --video HT21-03.mp4 --mot-gt HT21-03/gt/gt.txt
+  python scripts/evaluate_crowd_dataset.py --frames HT21-03/img1 --mot-gt HT21-03/gt/gt.txt --stride 25
+  python scripts/evaluate_crowd_dataset.py --frames mall/frames --mall-gt mall/mall_gt.mat
 
-  python scripts/evaluate_crowd_dataset.py --images path/to/images --make-video pilgrims.mp4
+Turn a frame folder into an .mp4 to upload on the Video Upload page:
+
+  python scripts/evaluate_crowd_dataset.py --frames HT21-03/img1 --make-video HT21-03.mp4 --fps 25
 """
 
 from __future__ import annotations
@@ -43,58 +44,32 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
 # ----------------------------------------------------------------------------- ground truth
-def _mat_points(path: Path) -> int | None:
-    import scipy.io
-
-    m = scipy.io.loadmat(str(path))
-    if "image_info" in m:  # ShanghaiTech
-        pts = m["image_info"][0, 0][0, 0][0]
-        return int(len(pts))
-    if "annPoints" in m:  # UCF-QNRF
-        return int(len(m["annPoints"]))
-    return None
-
-
-def ground_truth_for(img: Path, *, csv_counts: dict[str, int] | None, mall: dict[str, int] | None) -> int | None:
-    if csv_counts is not None:
-        return csv_counts.get(img.name)
-    if mall is not None:
-        return mall.get(img.name)
-    stem = img.stem
-    candidates = [
-        img.parent.parent / "ground-truth" / f"GT_{stem}.mat",  # ShanghaiTech
-        img.parent.parent / "ground_truth" / f"GT_{stem}.mat",
-        img.with_name(f"{stem}_ann.mat"),                         # UCF-QNRF
-        img.parent.parent / "gt" / f"{stem}.txt",                # JHU-Crowd++
-        img.parent / f"{stem}.txt",
-    ]
-    for c in candidates:
-        if not c.exists():
+def load_mot_counts(path: Path) -> dict[int, int]:
+    """MOT-format gt.txt (frame,id,x,y,w,h,flag,class,visibility...): heads per frame.
+    Rows with flag 0 (ignored regions) are skipped."""
+    counts: dict[int, int] = {}
+    for line in Path(path).read_text().splitlines():
+        parts = line.strip().split(",")
+        if len(parts) < 6:
             continue
-        if c.suffix == ".mat":
-            n = _mat_points(c)
-            if n is not None:
-                return n
-        else:
-            return sum(1 for line in c.read_text().splitlines() if line.strip())
-    return None
+        if len(parts) >= 7 and parts[6].strip() in ("0", "0.0"):
+            continue
+        f = int(float(parts[0]))
+        counts[f] = counts.get(f, 0) + 1
+    return counts
 
 
-def load_csv_counts(path: Path) -> dict[str, int]:
-    with open(path, newline="") as f:
-        return {Path(r["filename"]).name: int(float(r["count"])) for r in csv.DictReader(f)}
-
-
-def load_mall_counts(path: Path, frames: list[Path]) -> dict[str, int]:
+def load_mall_counts(path: Path) -> dict[int, int]:
+    """Mall dataset mall_gt.mat: 'count' per frame, frame numbers from 1."""
     import scipy.io
 
     counts = scipy.io.loadmat(str(path))["count"].ravel()
-    out = {}
-    for f in frames:
-        m = re.search(r"(\d+)", f.stem)
-        if m and 1 <= int(m.group(1)) <= len(counts):
-            out[f.name] = int(counts[int(m.group(1)) - 1])
-    return out
+    return {i + 1: int(c) for i, c in enumerate(counts)}
+
+
+def frame_number(p: Path) -> int | None:
+    m = re.findall(r"(\d+)", p.stem)
+    return int(m[-1]) if m else None
 
 
 # ----------------------------------------------------------------------------- counting
@@ -132,22 +107,57 @@ class Counter:
 
 
 # ----------------------------------------------------------------------------- video
-def make_video(images: list[Path], out: Path, size=(1280, 720), seconds_per_image: float = 2.0, fps: int = 10) -> None:
-    w, h = size
-    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-    for p in images:
+def make_video(frames: list[Path], out: Path, fps: float = 25.0, max_side: int = 1920) -> None:
+    first = cv2.imread(str(frames[0]))
+    if first is None:
+        raise SystemExit(f"Cannot read {frames[0]}")
+    h, w = first.shape[:2]
+    s = min(1.0, max_side / max(h, w))
+    size = (int(w * s) // 2 * 2, int(h * s) // 2 * 2)
+    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    n = 0
+    for p in frames:
         img = cv2.imread(str(p))
         if img is None:
             continue
-        s = min(w / img.shape[1], h / img.shape[0])
-        r = cv2.resize(img, (int(img.shape[1] * s), int(img.shape[0] * s)))
-        canvas = np.full((h, w, 3), 245, np.uint8)  # light letterbox
-        y0, x0 = (h - r.shape[0]) // 2, (w - r.shape[1]) // 2
-        canvas[y0 : y0 + r.shape[0], x0 : x0 + r.shape[1]] = r
-        for _ in range(max(1, int(seconds_per_image * fps))):
-            vw.write(canvas)
+        vw.write(cv2.resize(img, size) if img.shape[1::-1] != size else img)
+        n += 1
     vw.release()
-    print(f"Wrote {out} ({len(images)} images, {seconds_per_image}s each). Upload it on the Video Upload page.")
+    print(f"Wrote {out} ({n} frames at {fps:g} fps = {n / fps:.0f} s). Upload it on the Video Upload page.")
+
+
+def iter_video(path: Path, stride: int, limit: int):
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise SystemExit(f"Cannot open video {path}")
+    idx = 0
+    taken = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        idx += 1  # MOT / Mall frame numbers start at 1
+        if (idx - 1) % stride:
+            continue
+        yield idx, f"frame_{idx:06d}", frame
+        taken += 1
+        if limit and taken >= limit:
+            break
+    cap.release()
+
+
+def iter_frames(frames: list[Path], stride: int, limit: int):
+    taken = 0
+    for i, p in enumerate(frames):
+        if i % stride:
+            continue
+        img = cv2.imread(str(p))
+        if img is None:
+            continue
+        yield frame_number(p) or (i + 1), p.name, img
+        taken += 1
+        if limit and taken >= limit:
+            break
 
 
 def bucket(n: int) -> str:
@@ -162,68 +172,70 @@ def bucket(n: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--images", required=True, type=Path, help="folder of dataset images (searched recursively)")
-    ap.add_argument("--csv", type=Path, help="ground truth CSV with columns filename,count")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--video", type=Path, help="video file (.mp4/.avi)")
+    src.add_argument("--frames", type=Path, help="folder of a video's frames, in order (e.g. CroHD img1/)")
+    ap.add_argument("--mot-gt", type=Path, help="MOT-format gt.txt (CroHD / Head Tracking 21)")
     ap.add_argument("--mall-gt", type=Path, help="Mall dataset mall_gt.mat")
-    ap.add_argument("--limit", type=int, default=0, help="only the first N images (0 = all)")
+    ap.add_argument("--stride", type=int, default=25, help="score every Nth frame (default 25 = 1 per second)")
+    ap.add_argument("--limit", type=int, default=0, help="stop after N scored frames (0 = all)")
     ap.add_argument("--mode", choices=["auto", "density", "detect"], default="auto")
     ap.add_argument("--out", type=Path, default=_BACKEND / "data" / "reports" / "crowd_eval.csv")
-    ap.add_argument("--make-video", type=Path, help="write the images into an .mp4 instead of evaluating")
-    ap.add_argument("--seconds-per-image", type=float, default=2.0)
+    ap.add_argument("--make-video", type=Path, help="with --frames: write them into an .mp4 and stop")
+    ap.add_argument("--fps", type=float, default=25.0)
     a = ap.parse_args(argv)
 
-    images = sorted(p for p in a.images.rglob("*") if p.suffix.lower() in IMG_EXT)
-    if a.limit:
-        images = images[: a.limit]
-    if not images:
-        print(f"No images found under {a.images}")
-        return 1
+    frames: list[Path] = []
+    if a.frames:
+        frames = sorted(p for p in a.frames.rglob("*") if p.suffix.lower() in IMG_EXT)
+        if not frames:
+            print(f"No frames found under {a.frames}")
+            return 1
+        if a.make_video:
+            make_video(frames, a.make_video, fps=a.fps)
+            return 0
 
-    if a.make_video:
-        make_video(images, a.make_video, seconds_per_image=a.seconds_per_image)
-        return 0
+    gt: dict[int, int] | None = None
+    if a.mot_gt:
+        gt = load_mot_counts(a.mot_gt)
+    elif a.mall_gt:
+        gt = load_mall_counts(a.mall_gt)
 
-    csv_counts = load_csv_counts(a.csv) if a.csv else None
-    mall = load_mall_counts(a.mall_gt, images) if a.mall_gt else None
     counter = Counter(a.mode)
-    print(f"Counting {len(images)} images with {counter.name}")
+    stride = max(1, a.stride)
+    source = iter_video(a.video, stride, a.limit) if a.video else iter_frames(frames, stride, a.limit)
+    print(f"Counting every {stride}th frame with {counter.name}")
 
     rows = []
     t0 = time.time()
-    for i, p in enumerate(images, 1):
-        gt = ground_truth_for(p, csv_counts=csv_counts, mall=mall)
-        img = cv2.imread(str(p))
-        if img is None:
-            continue
+    for i, (fno, name, img) in enumerate(source, 1):
         pred = counter.count(img)
-        rows.append({"image": p.name, "ground_truth": gt, "predicted": round(pred, 1)})
+        rows.append({"frame": fno, "name": name, "ground_truth": gt.get(fno) if gt else None,
+                     "predicted": round(pred, 1)})
         if i % 10 == 0:
-            print(f"  {i}/{len(images)}  {time.time() - t0:.0f}s")
+            print(f"  {i} frames  {time.time() - t0:.0f}s")
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["image", "ground_truth", "predicted"])
+        w = csv.DictWriter(f, fieldnames=["frame", "name", "ground_truth", "predicted"])
         w.writeheader()
         w.writerows(rows)
 
     scored = [r for r in rows if r["ground_truth"] is not None]
     print(f"\nEngine: {counter.name}")
-    print(f"Images counted: {len(rows)}, with ground truth: {len(scored)}  (per-image CSV: {a.out})")
+    print(f"Frames counted: {len(rows)}, with ground truth: {len(scored)}  (per-frame CSV: {a.out})")
     if not scored:
-        print("No ground truth found next to these images; pass --csv or --mall-gt.")
+        print("No ground truth for these frames; pass --mot-gt or --mall-gt to get accuracy numbers.")
         return 0
 
     def stats(rs):
         err = np.array([r["predicted"] - r["ground_truth"] for r in rs], float)
-        gt = np.array([r["ground_truth"] for r in rs], float)
-        mae = float(np.mean(np.abs(err)))
-        rmse = float(math.sqrt(np.mean(err**2)))
-        rel = float(np.mean(np.abs(err) / np.maximum(gt, 1)) * 100)
-        bias = float(np.mean(err))
-        return mae, rmse, rel, bias
+        g = np.array([r["ground_truth"] for r in rs], float)
+        return (float(np.mean(np.abs(err))), float(math.sqrt(np.mean(err**2))),
+                float(np.mean(np.abs(err) / np.maximum(g, 1)) * 100), float(np.mean(err)))
 
     mae, rmse, rel, bias = stats(scored)
-    print(f"\n{'Group':<14}{'images':>7}{'MAE':>10}{'RMSE':>10}{'error %':>9}{'bias':>10}")
+    print(f"\n{'Group':<14}{'frames':>7}{'MAE':>10}{'RMSE':>10}{'error %':>9}{'bias':>10}")
     print(f"{'All':<14}{len(scored):>7}{mae:>10.1f}{rmse:>10.1f}{rel:>8.0f}%{bias:>+10.1f}")
     for b in ("<100 people", "100-499", "500-1999", "2000+"):
         rs = [r for r in scored if bucket(r["ground_truth"]) == b]

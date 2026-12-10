@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
+from app.ai.decision.venue_profile import get_profile
+from app.core.config import settings
 from app.ai.decision.ml_recommender import (
     apply_safety_constraints,
     get_action_recommender,
@@ -29,6 +31,7 @@ class CognitiveDecisionSupportEngine:
 
     def __init__(self):
         self.recommender = get_action_recommender()
+        self.profile = get_profile(settings.venue_profile)
 
     def _action_card(
         self,
@@ -184,6 +187,34 @@ class CognitiveDecisionSupportEngine:
             confidence=round(score, 3),
         )
 
+    def _apply_profile(
+        self, action: DecisionAction, *, zone_code: str, act_within_min: int | None
+    ) -> DecisionAction:
+        """Venue-specific wording, step-by-step instructions and a deadline for each action."""
+        copy = self.profile.actions.get(action.action_type)
+        payload = dict(action.payload)
+        unavailable = bool(payload.get("reason"))
+        if copy and not unavailable:
+            action.title = copy.title.format(zone=zone_code)
+            payload["steps"] = [s.format(zone=zone_code) for s in copy.steps]
+        elif action.action_type == ActionType.OPEN_EXIT and not unavailable and self.profile.key != "stadium":
+            payload["steps"] = [
+                f"Open {payload.get('exit')} fully and remove any barricade or footwear stand in front of it",
+                f"Post 2 volunteers at {payload.get('exit')} to keep people moving through, not stopping",
+            ]
+        elif action.action_type == ActionType.REDIRECT_ZONE and not unavailable and self.profile.key != "stadium":
+            payload["steps"] = [
+                f"Turn new arrivals for Zone {zone_code} towards Zone {payload.get('to')} at the last junction",
+                "Use volunteers with signboards, not loudspeakers, to redirect",
+            ]
+        if action.action_type == ActionType.ACTIVATE_PA and self.profile.announcements:
+            payload["announcements"] = dict(self.profile.announcements)
+        if act_within_min is not None and not unavailable:
+            # the top three actions carry the alert's deadline; the rest follow 5 minutes later
+            payload["act_within_min"] = act_within_min if action.priority <= 3 else act_within_min + 5
+        action.payload = payload
+        return action
+
     @staticmethod
     def _with_trigger(r, action: DecisionAction) -> DecisionAction:
         """Attach what triggered the action, so the card can say *why* and how strongly."""
@@ -206,6 +237,7 @@ class CognitiveDecisionSupportEngine:
         feature_values: dict[str, float] | None = None,
         all_zone_risks: dict[str, float] | None = None,
         all_zone_exits: dict[str, list[str]] | None = None,
+        act_within_min: int | None = None,
     ) -> DecisionBundle:
 
         alert_id = alert_id or uuid4()
@@ -376,6 +408,22 @@ class CognitiveDecisionSupportEngine:
             f"{cross_zone_note} {exit_note} "
             "Safety constraints filtered unsafe actions."
         )
+
+        # At religious gatherings the cause of a surge is almost always more people arriving
+        # (gate opening, prayer ending, procession). When density is forecast to rise, stopping
+        # the inflow comes first.
+        if self.profile.key != "stadium" and features.get("forecast_surge", 0.0) > 0:
+            hold = [a for a in actions if a.action_type == ActionType.HOLD_INGRESS and not a.payload.get("reason")]
+            if hold:
+                actions = hold + [a for a in actions if a not in hold]
+                for i, a in enumerate(actions, start=1):
+                    if not a.payload.get("reason"):
+                        a.priority = i
+
+        actions = [
+            self._apply_profile(a, zone_code=zone_code, act_within_min=act_within_min)
+            for a in actions
+        ]
 
         return DecisionBundle(
             alert_id=alert_id,

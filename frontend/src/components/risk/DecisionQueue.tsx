@@ -16,6 +16,22 @@ function statusOf(act: TwinAction): string {
   return (act.status || "pending").toLowerCase();
 }
 
+const URGENCY: Record<string, { label: string; cls: string }> = {
+  immediate: { label: "Act now", cls: "border-signal-red/40 bg-tint-red text-signal-red" },
+  act_soon: { label: "Act within 5 min", cls: "border-signal-orange/40 bg-tint-orange text-signal-orange" },
+  prepare: { label: "Prepare", cls: "border-signal-yellow/40 bg-tint-yellow text-signal-yellow" },
+};
+
+function deadline(min?: number): string | null {
+  if (min == null) return null;
+  return min <= 0 ? "Do now" : `Do within ${min} min`;
+}
+
+function pendingDeadline(act: TwinAction): string | null {
+  if ((act.status || "pending").toLowerCase() !== "pending") return null;
+  return deadline(act.payload?.act_within_min);
+}
+
 function timeOf(ts?: number): string {
   if (!ts) return "";
   return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -60,7 +76,7 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
           <h2 className="text-[15px] font-semibold text-ink">Decision queue</h2>
-          <p className="mt-0.5 text-xs text-mist">Recommended actions for High and Critical zones. Every choice is logged.</p>
+          <p className="mt-0.5 text-xs text-mist">Actions for zones at High risk or heading to crush-risk density, with what to do and by when. Every choice is logged.</p>
         </div>
         <span className={clsx("chip", pendingCount > 0 && "!border-signal-orange/40 !bg-tint-orange !text-signal-orange")}>
           {pendingCount} pending
@@ -78,11 +94,19 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
           return (
             <article key={a.id} className={clsx("overflow-hidden rounded-xl border bg-panel", m.border)}>
               <header className={clsx("flex flex-wrap items-center justify-between gap-2 px-4 py-3", m.tint)}>
-                <div className="text-sm font-semibold text-ink">Zone {a.zone_code}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-ink">Zone {a.zone_code}</span>
+                  {a.urgency && URGENCY[a.urgency] && (
+                    <span className={clsx("chip !py-0.5 text-xs font-semibold", URGENCY[a.urgency].cls)}>
+                      {URGENCY[a.urgency].label}
+                    </span>
+                  )}
+                </div>
                 <RiskBadge band={band} score={a.dcrs} />
               </header>
 
               <div className="space-y-3 px-4 py-3">
+                {a.headline && <p className="text-sm font-medium text-ink">{a.headline}</p>}
                 {labels.length > 0 && (
                   <div>
                     <div className="mb-1 text-xs text-mist">Main reasons</div>
@@ -122,6 +146,29 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
                         </div>
                         {typeof act.payload?.trigger === "string" && act.payload.trigger && (
                           <p className="mt-1 text-xs text-mist">Triggered by: {act.payload.trigger}</p>
+                        )}
+                        {pendingDeadline(act) && (
+                          <p className="mt-1 text-xs font-semibold text-signal-orange">{pendingDeadline(act)}</p>
+                        )}
+                        {!compact && Array.isArray(act.payload?.steps) && act.payload.steps.length > 0 && (
+                          <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-xs text-ink">
+                            {act.payload.steps.map((s) => (
+                              <li key={s}>{s}</li>
+                            ))}
+                          </ol>
+                        )}
+                        {!compact && act.payload?.announcements && (
+                          <details className="mt-1.5 text-xs">
+                            <summary className="cursor-pointer text-accent">Announcement text ({Object.keys(act.payload.announcements).length} languages)</summary>
+                            <dl className="mt-1 space-y-1">
+                              {Object.entries(act.payload.announcements).map(([lang, msg]) => (
+                                <div key={lang}>
+                                  <dt className="font-semibold text-mist">{lang}</dt>
+                                  <dd className="text-ink">{msg}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
                         )}
                         {conf != null && (
                           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/60">

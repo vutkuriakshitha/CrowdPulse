@@ -7,6 +7,13 @@ import time
 from uuid import UUID, uuid4
 
 from app.ai.decision.cdse import CognitiveDecisionSupportEngine
+from app.ai.decision.venue_profile import (
+    CRITICAL_DENSITY,
+    EARLY_WARNING_MIN,
+    headline,
+    minutes_to_critical,
+    urgency,
+)
 from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, state_from_metrics
 from app.ai.risk.dcrs import DCRSEngine
 from app.ai.xai.attributor import ExplainableRiskAttributor
@@ -83,9 +90,10 @@ class EvaluateVenueRiskUseCase:
             # Only the measured density trend drives the forecast; no assumed inflow.
             states[zid] = state_from_metrics(zid, m)
 
+        # every minute up to 10, so we can say *when* a zone becomes critical
         forecasts = self.forecaster.forecast(
             states,
-            settings.forecast_horizons_min,
+            sorted(set(settings.forecast_horizons_min) | set(range(1, EARLY_WARNING_MIN + 1))),
         )
 
         # ---------------------------------------------------------
@@ -129,6 +137,16 @@ class EvaluateVenueRiskUseCase:
 
             z = meta[zid]
 
+            mtc = minutes_to_critical(m.density, forecasts[zid])
+            level, act_within = urgency(risk.dcrs, mtc)
+            timing = {
+                "minutes_to_critical": mtc,
+                "urgency": level,
+                "act_within_min": act_within,
+                "critical_density": CRITICAL_DENSITY,
+                "headline": headline(z["code"], m.density, risk.dcrs, mtc, m.density_trend),
+            }
+
             card = {
                 "zone": z,
                 "status": "monitored",
@@ -136,7 +154,10 @@ class EvaluateVenueRiskUseCase:
                 "risk": risk.model_dump(mode="json"),
                 "explanation": expl.model_dump(mode="json"),
                 "features": feats,
-                "forecast_density": forecasts[zid],
+                "forecast_density": {
+                    h: forecasts[zid][h] for h in settings.forecast_horizons_min if h in forecasts[zid]
+                },
+                "timing": timing,
             }
 
             twin_store.latest_risks[zid] = card
@@ -148,6 +169,7 @@ class EvaluateVenueRiskUseCase:
                 "features": feats,
                 "explanation": expl,
                 "card": card,
+                "timing": timing,
             }
 
         # All monitored zone risk scores are now available.
@@ -176,8 +198,11 @@ class EvaluateVenueRiskUseCase:
 
             zone_cards.append(item["card"])
 
-            should_alert = (
-                risk.dcrs >= settings.risk_orange_threshold
+            timing = item["timing"]
+            # alert at High risk, or earlier if the zone is forecast to hit crush-risk density soon
+            should_alert = risk.dcrs >= settings.risk_orange_threshold or (
+                timing["minutes_to_critical"] is not None
+                and timing["minutes_to_critical"] <= EARLY_WARNING_MIN
             )
 
             factors = ExplainableRiskAttributor.top_factors(
@@ -207,6 +232,7 @@ class EvaluateVenueRiskUseCase:
                     else "warning"
                 )
                 existing["explanation"] = explanation_payload
+                existing.update(timing)
 
                 acted = any(
                     (a.get("status") or "pending")
@@ -227,6 +253,7 @@ class EvaluateVenueRiskUseCase:
                         feature_values=feats,
                         all_zone_risks=all_zone_risks,
                         all_zone_exits=all_zone_exits,
+                        act_within_min=timing["act_within_min"],
                     )
 
                     existing["actions"] = self._actions_payload(
@@ -250,6 +277,7 @@ class EvaluateVenueRiskUseCase:
                 feature_values=feats,
                 all_zone_risks=all_zone_risks,
                 all_zone_exits=all_zone_exits,
+                act_within_min=timing["act_within_min"],
             )
 
             actions = self._actions_payload(bundle)
@@ -270,6 +298,7 @@ class EvaluateVenueRiskUseCase:
                 "rationale": bundle.rationale,
                 "queue_status": "open",
                 "created_at": time.time(),
+                **timing,
             }
 
             twin_store.alerts.insert(0, alert)

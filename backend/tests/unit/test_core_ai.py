@@ -93,7 +93,12 @@ def test_cdse_emits_ml_ranked_recommendations():
         ActionType.ACTIVATE_PA,
     }
     # Ranked by trigger strength descending ("unavailable" cards are listed last)
-    confs = [a.confidence for a in bundle.actions if not a.payload.get("reason")]
+    # religious-gathering profile: with a forecast rise, pausing entry is the first action
+    assert bundle.actions[0].action_type == ActionType.HOLD_INGRESS
+    confs = [
+        a.confidence for a in bundle.actions
+        if not a.payload.get("reason") and a.action_type != ActionType.HOLD_INGRESS
+    ]
     assert confs == sorted(confs, reverse=True)
 
 

@@ -40,6 +40,14 @@ export type TwinZoneCard = {
   };
   explanation: RiskExplanationPayload;
   forecast_density: Record<string, number>;
+  /** When the zone is forecast to reach crush-risk density and how urgent action is */
+  timing?: {
+    minutes_to_critical: number | null;
+    urgency: string;
+    act_within_min: number;
+    critical_density: number;
+    headline: string;
+  };
   /** Set by the console: false when the backend sent a "no data" card for this zone. */
   monitored?: boolean;
   status?: string;
@@ -54,7 +62,16 @@ export type TwinAction = {
   /** Trigger strength 0..1 (0.5 = just at the playbook threshold), not a probability. */
   confidence?: number;
   /** trigger: measured condition that fired the action; model_probability: GB cross-check. */
-  payload?: { trigger?: string | null; model_probability?: number | null; [k: string]: unknown };
+  payload?: {
+    trigger?: string | null;
+    model_probability?: number | null;
+    /** Step-by-step instructions for this venue type */
+    steps?: string[];
+    /** Public announcement text by language */
+    announcements?: Record<string, string>;
+    act_within_min?: number;
+    [k: string]: unknown;
+  };
   status?: ActionStatus | string;
   acked_by?: string;
   acked_by_name?: string;
@@ -70,6 +87,11 @@ export type TwinAlert = {
   actions: TwinAction[];
   rationale: string;
   queue_status?: string;
+  /** Minutes until the zone is forecast to reach crush-risk density (0 = already there). */
+  minutes_to_critical?: number | null;
+  urgency?: "immediate" | "act_soon" | "prepare" | string;
+  act_within_min?: number;
+  headline?: string;
 };
 
 export type TwinSnapshot = {

@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     density_switch_count: int = 150     # auto: switch to density mode above this estimated count
     static_filter_max_conf: float = 0.65
     warm_models_on_startup: bool = True
+    # Wording and timing of recommended actions: religious_gathering (temple / mosque /
+    # festival, default) or stadium
+    venue_profile: str = "religious_gathering"
     # Demo control-room accounts (tsp.operator / tsp.admin / stadium.ops). Their passwords
     # can be overridden with DEMO_OPERATOR_PASSWORD / DEMO_ADMIN_PASSWORD / DEMO_STADIUM_PASSWORD.
     seed_demo_users: bool = True

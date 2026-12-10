@@ -140,3 +140,37 @@ def test_far_apart_different_directions_is_not_counterflow():
     seq = _walk(1, 100, 100, 120) + _walk(2, 2000, 1500, -120)  # >10 m apart
     out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 2})["A"]
     assert out["opposing_flow"] == 0.0
+
+
+def test_minutes_to_critical_and_urgency():
+    from app.ai.decision.venue_profile import minutes_to_critical, urgency
+
+    assert minutes_to_critical(5.2, {1: 5.3}) == 0
+    assert minutes_to_critical(4.0, {1: 4.3, 2: 4.7, 3: 5.1, 4: 5.5}) == 3
+    assert minutes_to_critical(2.0, {1: 2.0, 10: 2.1}) is None
+    assert urgency(85, None) == ("immediate", 0)
+    assert urgency(50, 3) == ("immediate", 1)
+    assert urgency(50, 8)[0] == "act_soon"
+    assert urgency(30, None)[0] == "prepare"
+
+
+def test_early_warning_alert_before_zone_is_high():
+    """A zone at Elevated risk but forecast to reach crush density soon still raises an alert."""
+    from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
+    from app.infrastructure.persistence.seed import DEMO_CAMERAS, DEMO_ZONES, VENUE_ID
+    from app.infrastructure.persistence.twin_store import twin_store
+
+    twin_store.load_venue({"id": str(VENUE_ID), "name": "t", "cameras": DEMO_CAMERAS,
+                           "zones": [{k: (str(v) if k == "id" else v) for k, v in z.items()} for z in DEMO_ZONES]})
+    zid = twin_store.venue["zones"][0]["id"]
+    # 3.0 p/m², calm, but filling at 1 p/m² per minute (gate just opened)
+    twin_store.set_zone_metrics(zid, build_zone_metrics(zid, timestamp=time.time(), count=60, density=3.0,
+                                                        mean_speed=1.1, speed_samples=10, density_trend=1.0))
+    res = EvaluateVenueRiskUseCase().execute(clear_alerts=True)
+    card = next(z for z in res["zones"] if z["zone"]["id"] == zid)
+    assert card["timing"]["minutes_to_critical"] is not None and card["timing"]["minutes_to_critical"] <= 5
+    alert = next(a for a in res["alerts"] if a["zone_id"] == zid)
+    assert alert["urgency"] == "immediate"
+    assert alert["actions"][0]["action_type"] == "hold_ingress"
+    assert alert["actions"][0]["payload"]["steps"]
+    twin_store.reset_all_to_no_data()

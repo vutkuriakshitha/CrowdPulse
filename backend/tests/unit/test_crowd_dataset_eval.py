@@ -1,8 +1,9 @@
-"""Ground-truth readers for the public crowd datasets used to check counting accuracy."""
+"""Ground-truth readers for the crowd VIDEO datasets used to check counting accuracy."""
 
 import importlib.util
 from pathlib import Path
 
+import cv2
 import numpy as np
 import scipy.io
 
@@ -13,36 +14,27 @@ ev = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ev)
 
 
-def test_shanghaitech_mat(tmp_path):
-    (tmp_path / "images").mkdir()
-    (tmp_path / "ground-truth").mkdir()
-    img = tmp_path / "images" / "IMG_3.jpg"
-    img.write_bytes(b"")
-    cell = np.empty((1, 1), dtype=object)
-    cell[0, 0] = {"location": np.zeros((42, 2)), "number": np.array([[42.0]])}
-    scipy.io.savemat(tmp_path / "ground-truth" / "GT_IMG_3.mat", {"image_info": cell})
-    assert ev.ground_truth_for(img, csv_counts=None, mall=None) == 42
+def test_mot_gt_counts_heads_per_frame_and_skips_ignored(tmp_path):
+    p = tmp_path / "gt.txt"
+    p.write_text("1,1,10,10,5,5,1,1,1\n1,2,20,20,5,5,1,1,1\n1,3,30,30,5,5,0,1,1\n2,1,11,10,5,5,1,1,1\n")
+    assert ev.load_mot_counts(p) == {1: 2, 2: 1}
 
 
-def test_ucf_qnrf_mat(tmp_path):
-    img = tmp_path / "img_0007.jpg"
-    img.write_bytes(b"")
-    scipy.io.savemat(tmp_path / "img_0007_ann.mat", {"annPoints": np.zeros((1234, 2))})
-    assert ev.ground_truth_for(img, csv_counts=None, mall=None) == 1234
+def test_mall_gt(tmp_path):
+    p = tmp_path / "mall_gt.mat"
+    scipy.io.savemat(p, {"count": np.array([[29], [30], [31]])})
+    assert ev.load_mall_counts(p) == {1: 29, 2: 30, 3: 31}
+    assert ev.frame_number(Path("seq_000002.jpg")) == 2
+    assert ev.frame_number(Path("000117.jpg")) == 117
 
 
-def test_jhu_txt(tmp_path):
-    (tmp_path / "images").mkdir()
-    (tmp_path / "gt").mkdir()
-    img = tmp_path / "images" / "0001.jpg"
-    img.write_bytes(b"")
-    (tmp_path / "gt" / "0001.txt").write_text("1 2 3 4 0 0\n5 6 7 8 0 0\n\n")
-    assert ev.ground_truth_for(img, csv_counts=None, mall=None) == 2
-
-
-def test_csv_and_buckets(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("filename,count\nx/a.jpg,150\n")
-    counts = ev.load_csv_counts(p)
-    assert ev.ground_truth_for(Path("a.jpg"), csv_counts=counts, mall=None) == 150
+def test_frames_to_video_and_back(tmp_path):
+    d = tmp_path / "img1"
+    d.mkdir()
+    for i in range(1, 6):
+        cv2.imwrite(str(d / f"{i:06d}.jpg"), np.full((90, 160, 3), 40 * i, np.uint8))
+    out = tmp_path / "seq.mp4"
+    ev.make_video(sorted(d.glob("*.jpg")), out, fps=5)
+    got = [fno for fno, _, _ in ev.iter_video(out, stride=2, limit=0)]
+    assert got == [1, 3, 5]
     assert ev.bucket(150) == "100-499" and ev.bucket(5000) == "2000+"
