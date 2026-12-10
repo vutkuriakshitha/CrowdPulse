@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import logging
 import math
 import subprocess
@@ -13,6 +15,9 @@ import numpy as np
 
 from app.ai.perception.analytics import TrackSample, compute_zone_analytics
 from app.ai.perception.detector import PersonDetector, get_person_detector
+from app.ai.perception.static_filter import suppress_static_detections
+from app.ai.perception.density_counter import get_density_counter, heatmap_overlay, resize_density
+from app.core.config import settings
 from app.ai.perception.tracker import CentroidTracker, Track
 from app.ai.perception.zone_assigner import ZoneAssigner, ZoneDef, zones_from_venue_dict
 
@@ -82,7 +87,7 @@ def _draw_detections(
     return out
 
 
-MAX_DETECT_SIDE = 1280
+MAX_DETECT_SIDE = 1920  # keep more pixels so tiled detection can see small people
 
 
 def _ffmpeg_exe() -> str | None:
@@ -190,6 +195,168 @@ def transcode_browser_mp4(src: Path, *, fps: float = 4.0) -> Path | None:
         return None
 
 
+# --------------------------------------------------------------------------- dense-crowd mode
+def _zone_label_map(assigner: ZoneAssigner, w: int, h: int) -> np.ndarray:
+    """Zone index per pixel (first matching zone wins, outside -> nearest zone centroid)."""
+    zones = assigner.zones
+    label = np.full((h, w), -1, dtype=np.int16)
+    sx = (assigner.max_x - assigner.min_x) or 1.0
+    sy = (assigner.max_y - assigner.min_y) or 1.0
+    for i in range(len(zones) - 1, -1, -1):  # reverse: earlier zones overwrite later ones
+        pts = np.array(
+            [[(vx - assigner.min_x) / sx * w, (vy - assigner.min_y) / sy * h] for vx, vy in zones[i].polygon],
+            dtype=np.int32,
+        )
+        cv2.fillPoly(label, [pts], i)
+    if (label < 0).any():
+        cents = np.array(
+            [[(sum(p[0] for p in z.polygon) / len(z.polygon) - assigner.min_x) / sx * w,
+              (sum(p[1] for p in z.polygon) / len(z.polygon) - assigner.min_y) / sy * h] for z in zones]
+        )
+        yy, xx = np.nonzero(label < 0)
+        d = (xx[:, None] - cents[None, :, 0]) ** 2 + (yy[:, None] - cents[None, :, 1]) ** 2
+        label[yy, xx] = np.argmin(d, axis=1)
+    return label
+
+
+def _remove_camera_motion(flow: np.ndarray) -> np.ndarray:
+    h, w = flow.shape[:2]
+    ys, xs = np.mgrid[h // 24: h: max(2, h // 12), w // 24: w: max(2, w // 20)]
+    pts = np.stack([xs.ravel(), ys.ravel()], axis=1).astype(np.float32)
+    vec = flow[ys.ravel(), xs.ravel()].astype(np.float32)
+    try:
+        M, inl = cv2.estimateAffinePartial2D(pts, pts + vec, method=cv2.RANSAC, ransacReprojThreshold=0.6)
+    except cv2.error:
+        M = None
+    if M is None:
+        out = flow.copy()
+        out[..., 0] -= float(np.median(flow[..., 0]))
+        out[..., 1] -= float(np.median(flow[..., 1]))
+        return out
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    cam_x = M[0, 0] * gx + M[0, 1] * gy + M[0, 2] - gx
+    cam_y = M[1, 0] * gx + M[1, 1] * gy + M[1, 2] - gy
+    out = flow.copy()
+    out[..., 0] -= cam_x
+    out[..., 1] -= cam_y
+    return out
+
+
+def _flow_stats(gray_a: np.ndarray, gray_b: np.ndarray, den_small: np.ndarray, label_small: np.ndarray,
+                n_zones: int, dt: float, scale_to_work: float, pixels_per_meter: float = 25.0):
+    """Crowd motion between two frames via dense optical flow, weighted by where people are.
+
+    Returns (overall_speed_mps, overall_opposing, [per-zone (speed, opposing, weight)])."""
+    flow = cv2.calcOpticalFlowFarneback(gray_a, gray_b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    w = np.clip(den_small, 0.0, None)
+    # Camera motion (pan, tilt, zoom, rotation) moves the WHOLE picture coherently, a crowd does not.
+    # Fit one global similarity transform (translation + rotation + scale) to the flow field with
+    # RANSAC and subtract it, so only motion that differs from the camera's remains.
+    flow = _remove_camera_motion(flow)
+    mag = np.hypot(flow[..., 0], flow[..., 1])
+    ang = np.arctan2(flow[..., 1], flow[..., 0])
+    spd = np.clip(mag * scale_to_work / max(dt, 1e-3) / pixels_per_meter, 0.0, 3.5)
+
+    def agg(mask: np.ndarray):
+        ww = w[mask]
+        tot = float(ww.sum())
+        if tot <= 1e-9:
+            return 0.0, 0.0, 0.0
+        sp = float((spd[mask] * ww).sum() / tot)
+        moving = mag[mask] > 0.12
+        wm = ww[moving]
+        if wm.sum() <= 1e-9:
+            return sp, 0.0, tot
+        a = ang[mask][moving]
+        R = float(np.hypot((np.cos(a) * wm).sum(), (np.sin(a) * wm).sum()) / wm.sum())
+        # random jitter in a motionless crowd has random directions; only call it 'opposing flow'
+        # when the crowd is actually moving (speed above ~0.3 m/s)
+        return sp, float(np.clip(1.0 - R, 0.0, 1.0)) * float(np.clip(sp / 0.3, 0.0, 1.0)), tot
+
+    overall = agg(np.ones_like(w, dtype=bool))
+    per_zone = [agg(label_small == i) for i in range(n_zones)]
+    return overall[0], overall[1], per_zone
+
+
+def _draw_density(frame: np.ndarray, den: np.ndarray, total: float, zone_counts: dict[str, float],
+                  assigner: ZoneAssigner | None) -> np.ndarray:
+    out = heatmap_overlay(frame, den)
+    h, w = out.shape[:2]
+    if assigner is not None:
+        sx = (assigner.max_x - assigner.min_x) or 1.0
+        sy = (assigner.max_y - assigner.min_y) or 1.0
+        for z in assigner.zones:
+            pts = np.array([[(vx - assigner.min_x) / sx * w, (vy - assigner.min_y) / sy * h] for vx, vy in z.polygon],
+                           dtype=np.int32)
+            cv2.polylines(out, [pts], True, (255, 255, 255), 2)
+            cx, cy = int(pts[:, 0].mean()), int(pts[:, 1].mean())
+            label = f"{z.code}: {int(round(zone_counts.get(z.code, 0)))}"
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
+            cv2.rectangle(out, (cx - tw // 2 - 6, cy - th - 8), (cx + tw // 2 + 6, cy + 8), (20, 20, 20), -1)
+            cv2.putText(out, label, (cx - tw // 2, cy), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2, cv2.LINE_AA)
+    banner = f"CrowdPulse | Estimated people: {int(round(total)):,} | Density-map counting"
+    cv2.rectangle(out, (0, 0), (w, 34), (30, 60, 100), -1)
+    cv2.putText(out, banner, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+    return out
+
+
+def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int):
+    """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense."""
+    mode = (mode or "auto").lower()
+    if mode == "detect":
+        return False, None
+    try:
+        counter = get_density_counter()
+    except Exception as exc:  # weights missing / no internet / torch problem
+        logger.warning("pipeline.mode density counter unavailable (%s) -> using person detection", exc)
+        return False, None
+    if mode == "density":
+        return True, counter
+    # auto: probe at 25%, 50%, 75% of the clip
+    estimates: list[float] = []
+    for frac in (0.25, 0.5, 0.75):
+        if total > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
+        ok, f = cap.read()
+        if not ok or f is None:
+            continue
+        n, _ = counter.estimate(_maybe_downscale(f))
+        estimates.append(n)
+        if total <= 0:
+            break
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    if not estimates:
+        return False, None
+    est = float(np.median(estimates))
+    use = est >= settings.density_switch_count
+    logger.info("pipeline.mode auto probe estimates=%s median=%.0f threshold=%s -> %s",
+                [int(e) for e in estimates], est, settings.density_switch_count, "DENSITY" if use else "detect")
+    return use, counter if use else None
+
+
+def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int) -> list[list]:
+    """Detect on exactly the frames the main loop will sample (needed for whole-clip filtering)."""
+    cap = cv2.VideoCapture(str(path))
+    out: list[list] = []
+    idx = 0
+    try:
+        while len(out) < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if idx % stride != 0:
+                idx += 1
+                continue
+            if frame is None or not isinstance(frame, np.ndarray):
+                idx += 1
+                continue
+            out.append(det.detect(_maybe_downscale(frame)))
+            idx += 1
+    finally:
+        cap.release()
+    return out
+
+
 def process_video_file(
     path: str | Path,
     *,
@@ -200,6 +367,9 @@ def process_video_file(
     venue_zones: list[dict] | None = None,
     annotated_out: str | Path | None = None,
     preview_out: str | Path | None = None,
+    static_filter: bool | None = None,
+    count_mode: str | None = None,
+    visible_area_m2: float | None = None,
 ) -> VideoDetectionResult:
     path = Path(path)
     if not path.exists():
@@ -246,6 +416,13 @@ def process_video_file(
 
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
+    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height)
+    # dense-mode state
+    flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
+    pending_flow: dict | None = None
+    label_cache: dict[tuple[int, int], np.ndarray] = {}
+    dz_speed: dict[str, list[float]] = {z.code: [] for z in zone_defs}
+    dz_opp: dict[str, list[float]] = {z.code: [] for z in zone_defs}
 
     timeline: list[TimelinePoint] = []
     sample_boxes: list[dict] = []
@@ -281,10 +458,38 @@ def process_video_file(
                 old.unlink(missing_ok=True)
         frames_dir.mkdir(parents=True, exist_ok=True)
 
+    use_static_filter = settings.static_filter_enabled if static_filter is None else static_filter
+    pre_dets: list[list] | None = None
+    if use_static_filter and not use_density:
+        pre_dets = _precompute_detections(path, det, stride, max_frames)
+        pre_dets, n_static = suppress_static_detections(
+            pre_dets, max_mean_conf=settings.static_filter_max_conf
+        )
+        if n_static:
+            logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)
+
     while processed < max_frames:
         ok, frame = cap.read()
         if not ok:
             break
+        if use_density and pending_flow is not None and idx == pending_flow["idx"] + flow_gap:
+            nb = _maybe_downscale(frame) if frame is not None else None
+            if nb is not None:
+                fw = pending_flow["gray"].shape[1]
+                gray_b = cv2.cvtColor(cv2.resize(nb, (fw, pending_flow["gray"].shape[0])), cv2.COLOR_BGR2GRAY)
+                dt_flow = flow_gap / fps
+                sp, opp, per_zone = _flow_stats(
+                    pending_flow["gray"], gray_b, pending_flow["den"], pending_flow["label"],
+                    len(zone_defs), dt_flow, scale_to_work=width / float(fw),
+                )
+                tp = timeline[pending_flow["k"]]
+                tp.mean_speed, tp.opposing_flow = round(sp, 3), round(opp, 3)
+                for zi, z in enumerate(zone_defs):
+                    if per_zone[zi][2] > 1e-9:
+                        dz_speed[z.code].append(per_zone[zi][0])
+                        dz_opp[z.code].append(per_zone[zi][1])
+            pending_flow = None
+
         if idx % stride != 0:
             idx += 1
             continue
@@ -295,7 +500,61 @@ def process_video_file(
 
         frame = _maybe_downscale(frame)
 
-        detections = det.detect(frame)
+        if use_density:
+            d_total, d_map = dcounter.estimate(frame)
+            fh, fw_ = frame.shape[:2]
+            label_full = None
+            zone_counts_f: dict[str, float] = {}
+            if zone_defs:
+                key = (fh, fw_)
+                if key not in label_cache:
+                    label_cache[key] = _zone_label_map(assigner, fw_, fh)
+                full_den = resize_density(d_map, fw_, fh)
+                lab = label_cache[key]
+                zone_counts_f = {z.code: float(full_den[lab == i].sum()) for i, z in enumerate(zone_defs)}
+            t_sec = idx / fps if fps > 0 else float(idx)
+            count = int(round(d_total))
+            zc_int = {c: int(round(v)) for c, v in zone_counts_f.items()}
+            for code in zone_series:
+                zone_series[code].append(int(zc_int.get(code, 0)))
+            timeline.append(
+                TimelinePoint(
+                    frame_index=idx, time_sec=round(t_sec, 3), count=count, avg_confidence=0.0,
+                    zone_counts=zc_int or {z.code: 0 for z in zone_defs}, active_tracks=0,
+                    mean_speed=0.0, opposing_flow=0.0,
+                )
+            )
+            counts.append(count)
+            # set up optical flow for this sample (completed when the neighbour frame arrives)
+            fw_small = 480
+            fh_small = max(2, int(round(fh * fw_small / fw_)))
+            small = cv2.resize(frame, (fw_small, fh_small))
+            if zone_defs:
+                lab_small = cv2.resize(label_cache[(fh, fw_)].astype(np.uint8), (fw_small, fh_small),
+                                       interpolation=cv2.INTER_NEAREST).astype(np.int16)
+            else:
+                lab_small = np.zeros((fh_small, fw_small), dtype=np.int16)
+            pending_flow = {
+                "idx": idx, "k": len(timeline) - 1,
+                "gray": cv2.cvtColor(small, cv2.COLOR_BGR2GRAY),
+                "den": cv2.resize(d_map, (fw_small, fh_small), interpolation=cv2.INTER_LINEAR),
+                "label": lab_small,
+            }
+            annotated = _draw_density(frame, d_map, d_total, zone_counts_f, assigner)
+            if writer is not None:
+                writer.write(annotated)
+            if frames_dir is not None:
+                cv2.imwrite(str(frames_dir / f"{processed:04d}.jpg"), annotated)
+            if best_preview is None or count >= best_preview[0]:
+                best_preview = (count, annotated.copy())
+            processed += 1
+            idx += 1
+            continue
+
+        if pre_dets is not None and processed < len(pre_dets):
+            detections = pre_dets[processed]
+        else:
+            detections = det.detect(frame)
         active = tracker.update(detections)
         for t in active:
             seen_tracks.add(t.track_id)
@@ -425,18 +684,59 @@ def process_video_file(
             len(seen_tracks),
         )
 
-    latest_counts = {z.code: (zone_series[z.code][-1] if zone_series[z.code] else 0) for z in zone_defs}
+    if use_density:
+        # density mode: the last sampled frame can be a camera pan to the stage, so report the clip
+        # average (this is also what the risk score uses) to keep cards and scores consistent
+        latest_counts = {
+            z.code: (int(round(float(np.mean(zone_series[z.code])))) if zone_series[z.code] else 0)
+            for z in zone_defs
+        }
+    else:
+        latest_counts = {z.code: (zone_series[z.code][-1] if zone_series[z.code] else 0) for z in zone_defs}
+    if use_density and visible_area_m2 and visible_area_m2 > 0 and assigner is not None and zone_defs:
+        # Operator-supplied ground area actually visible to the camera. The venue seed areas describe
+        # whole zones, but a close-up camera only sees a slice of them, which makes density far too
+        # low. Split the visible area across zones by each zone's share of the frame.
+        lab = _zone_label_map(assigner, 160, 90)
+        shares = np.bincount(lab.ravel().astype(np.int64), minlength=len(zone_defs)).astype(float)
+        shares = shares[: len(zone_defs)]
+        shares = shares / max(shares.sum(), 1.0)
+        zone_defs = [
+            dataclasses.replace(z, area_m2=max(float(visible_area_m2) * float(shares[i]), 1.0))
+            for i, z in enumerate(zone_defs)
+        ]
     zone_areas = {z.code: z.area_m2 for z in zone_defs}
-    zone_analytics = compute_zone_analytics(
-        samples,
-        zone_areas=zone_areas,
-        latest_counts=latest_counts,
-    )
+    if use_density:
+        zone_analytics = {}
+        for code, area in zone_areas.items():
+            cnt = int(latest_counts.get(code, 0))
+            dens = cnt / max(area, 1e-6)
+            sp_l, op_l = dz_speed.get(code, []), dz_opp.get(code, [])
+            msp = float(np.mean(sp_l)) if sp_l else 0.0
+            opp = float(np.mean(op_l)) if op_l else 0.0
+            zone_analytics[code] = {
+                "count": cnt,
+                "density": round(dens, 4),
+                "mean_speed": round(msp, 3),
+                "opposing_flow": round(opp, 3),
+                "congestion_index": round(float(np.clip((dens / 4.0) * (1.0 - min(msp / 1.2, 1.0)), 0.0, 1.0)), 3),
+                "abnormal_motion": round(float(np.clip(np.std(sp_l) / 1.0, 0.0, 1.0)) if len(sp_l) >= 2 else 0.0, 3),
+                "group_cohesion": 0.0,
+                "exit_pressure": round(float(np.clip(dens / 3.0 + opp * 0.5, 0.0, 2.0)), 3),
+                "avg_confidence": 0.0,
+                "speed_samples": len(sp_l),
+            }
+    else:
+        zone_analytics = compute_zone_analytics(
+            samples,
+            zone_areas=zone_areas,
+            latest_counts=latest_counts,
+        )
 
     zone_summary: dict[str, dict] = {}
     for z in zone_defs:
         series = zone_series.get(z.code, [])
-        latest = series[-1] if series else 0
+        latest = latest_counts.get(z.code, 0)
         analytics = zone_analytics.get(z.code, {})
         zone_summary[z.code] = {
             "zone_id": z.id,
@@ -455,9 +755,9 @@ def process_video_file(
         }
 
     return VideoDetectionResult(
-        engine=det.info.name,
-        backend=det.info.backend,
-        tracker="centroid-iou",
+        engine=dcounter.label if use_density else det.info.name,
+        backend="density-map" if use_density else det.info.backend,
+        tracker="optical-flow" if use_density else "centroid-iou",
         fps=round(fps, 3),
         frame_count=total,
         frames_processed=processed,
@@ -468,7 +768,7 @@ def process_video_file(
         timeline=timeline,
         sample_boxes=sample_boxes,
         zone_summary=zone_summary,
-        unique_tracks=len(seen_tracks),
+        unique_tracks=(max(counts) if counts else 0) if use_density else len(seen_tracks),
         zone_analytics=zone_analytics,
         annotated_path=annotated_path,
         preview_path=preview_path,

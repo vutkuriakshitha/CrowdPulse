@@ -44,3 +44,7 @@ coverage/
 htmlcov/
 *.log
 infra/docker/data/
+
+# Model weights (downloaded on first use)
+*.pth
+backend/models/

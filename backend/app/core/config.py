@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     yolo_imgsz: int = 640
     yolo_conf: float = 0.22
     yolo_iou: float = 0.45
+    # Tiled detection for wide / dense crowd shots: auto | on | off
+    yolo_tiling: str = "auto"
+    yolo_tile_size: int = 640
+    yolo_tile_overlap: float = 0.25
+    # Drop fixed person-shaped objects (poles/signs) that are 'detected' in the same spot all clip long
+    static_filter_enabled: bool = True
+    # Dense-crowd counting (density map) -- used when person detection cannot resolve individuals
+    count_mode: str = "auto"            # auto | detect | density
+    density_weights: str = "QNRF"       # QNRF (very dense) | SHA (dense) | SHB (sparse)
+    density_max_side: int = 1536
+    density_switch_count: int = 150     # auto: switch to density mode above this estimated count
+    static_filter_max_conf: float = 0.65
     warm_models_on_startup: bool = True
 
 

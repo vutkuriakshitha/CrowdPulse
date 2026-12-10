@@ -1,101 +1,100 @@
-# CrowdPulse
+<div align="center">
 
-**An Intelligent Crowd Analytics and Decision Support Platform**
+# C R O W D P U L S E
 
-> CCTV in → risk + explanation + action recommendations out.  
-> Not just crowd counting — decision support for authorities.
+### From crowd signals to confident decisions.
 
-![status](https://img.shields.io/badge/level-A%20major%20project-0b1220)
-![stack](https://img.shields.io/badge/stack-YOLO%20%7C%20Gradient%20Boosting%20%7C%20FastAPI%20%7C%20Next.js-3d8bfd)
+An intelligent crowd analytics and decision-support platform for venue operations.
+Turn CCTV and video into explainable risk insights, recommended actions, and a live digital twin.
 
----
+<br />
 
-## What CrowdPulse does
+`VISION` &nbsp; / &nbsp; `RISK` &nbsp; / &nbsp; `RESPONSE`
 
-1. Detects people from CCTV / video (YOLO)
-2. Computes zone crowd analytics
-3. Calculates Dynamic Crowd Risk Score (DCRS)
-4. Explains every alert
-5. Recommends actions using **Gradient Boosting**
-6. Shows live digital twin dashboard
-7. Supports what-if simulation + incident report
+<br />
+
+[Project](#the-project) &nbsp; · &nbsp;
+[Run locally](#run-locally)
+
+</div>
 
 ---
 
-## Repository structure
+## The project
 
+CrowdPulse is a crowd analytics and decision-support platform for venue operations. It turns CCTV or uploaded video into zone-level crowd insights, a Dynamic Crowd Risk Score (DCRS), explainable alerts, and recommended actions—so operators get more than a people count.
+
+| OBSERVE | ASSESS | RESPOND |
+|:--|:--|:--|
+| Detect people in video and measure crowd conditions by zone | Calculate risk and explain alerts using crowd and venue signals | Recommend actions and support what-if exploration and incident reporting |
+
+The dashboard brings the results together in a live venue digital twin. People detection uses YOLO, with dense-crowd counting support; action recommendations use Gradient Boosting.
+
+### The decision loop
+
+```mermaid
+sequenceDiagram
+    participant Video as CCTV or uploaded video
+    participant Analytics as Crowd analytics
+    participant Risk as Risk and recommendations
+    participant Operator as Operations dashboard
+
+    Video->>Analytics: Video frames
+    Analytics->>Risk: Zone-level crowd metrics
+    Risk->>Operator: Risk score, explanation, and suggested actions
+    Operator->>Risk: Review or what-if scenario
 ```
-MAJORPROJECT/
-├── backend/          # FastAPI + AI modules
-├── frontend/         # Next.js ops dashboard
-├── edge/             # Camera/video publisher
-├── infra/            # Docker / K8s
-├── docs/             # Design, plans, API
-└── README.md
-```
 
----
+## Run locally
 
-## Quick start
+### Requirements
 
-### Backend
+Install Python, Node.js, and npm. The API uses SQLite by default, so PostgreSQL and Redis are not required for local startup.
+
+### 1. Start the backend
+
 ```bash
 cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
+**Windows PowerShell:** activate the environment with `.\.venv\Scripts\Activate.ps1` instead.
+
+The backend creates its local data directory automatically. Optional settings can go in `backend/.env`; see [`.env.example`](.env.example).
+
+### 2. Start the frontend
+
+Open a second terminal from the repository root:
+
 ```bash
 cd frontend
 npm install
-npm run dev
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
-- API: http://localhost:8000/docs  
-- Login: http://localhost:3000/login  
-- Dashboard: http://localhost:3000 (requires sign-in)
+**Windows PowerShell:** run `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"` before `npm run dev`.
 
-### Control-room login (Telangana demo accounts)
+The dashboard runs at `http://localhost:3000`; the sign-in page is at `http://localhost:3000/login`.
 
-| Username | Password | Role | Access |
-|----------|----------|------|--------|
-| `tsp.operator` | `Operator@TS2026` | Operator | Twin, risk, decisions, what-if, reports |
-| `tsp.admin` | `Admin@TS2026` | Admin | Everything + CCTV upload / pipeline |
-| `stadium.ops` | `Stadium@TS2026` | Operator | Stadium match-day desk (operator view) |
+### Demo accounts
 
-Change these passwords before any real police / stadium handover. JWT auth is **on by default** (`AUTH_REQUIRED=true`).
+The backend seeds these accounts for local walkthroughs:
 
----
+| Username | Password | Role |
+|:--|:--|:--|
+| `tsp.operator` | `Operator@TS2026` | Operator |
+| `tsp.admin` | `Admin@TS2026` | Admin |
+| `stadium.ops` | `Stadium@TS2026` | Operator |
 
-## Panel docs (Day 22)
+These are demo credentials only. Change them before deploying or handing the system over to a real venue.
 
-Start here for submission / viva: [`docs/PANEL_PACK.md`](docs/PANEL_PACK.md)
-
-- Synopsis · Architecture · Tech stack · Dataset
-
-## Level A plan
-
-See [`docs/LEVEL_A_25_DAY_PLAN.md`](docs/LEVEL_A_25_DAY_PLAN.md)
-
-## Demo checklist
-
-See [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md)
+<div align="center">
 
 ---
 
-## Tech highlight
+**CrowdPulse** &nbsp; · &nbsp; FastAPI + Next.js &nbsp; · &nbsp; YOLO + Gradient Boosting
 
-| Module | Tech |
-|---|---|
-| Detection | YOLO |
-| Recommendation | Gradient Boosting |
-| Backend | FastAPI |
-| Frontend | Next.js |
-| DB | PostgreSQL + Redis |
-
-## License
-
-MIT
+</div>
