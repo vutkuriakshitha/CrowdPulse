@@ -123,7 +123,7 @@ export class ApiError extends Error {
   }
 }
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 function apiUnreachableMessage(): string {
   return `Cannot reach CrowdPulse API at ${API}. Is the backend running?`;
