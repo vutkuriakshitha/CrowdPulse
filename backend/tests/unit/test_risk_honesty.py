@@ -109,4 +109,34 @@ def test_motion_signals_use_person_height_and_running_pace():
     out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 1})["A"]
     assert abs(out["mean_speed"] - 1.3) < 0.05
     assert out["abnormal_motion"] == 0.0  # walking, not running
-    assert out["group_cohesion"] == 0.0   # not measured, not invented
+    assert out["group_cohesion"] == 0.0   # walking alone
+    assert out["opposing_flow"] == 0.0
+
+
+def _walk(tid, x0, y0, vx_px, n=4, h=170):
+    from app.ai.perception.analytics import TrackSample
+    return [TrackSample(tid, "A", x0 + vx_px * i, y0, float(i), 0.9, height_px=h) for i in range(n)]
+
+
+def test_pair_walking_together_is_cohesive_not_counterflow():
+    from app.ai.perception.analytics import compute_zone_analytics
+    seq = _walk(1, 100, 300, 120) + _walk(2, 100, 380, 120)  # 0.8 m apart, same pace
+    out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 2})["A"]
+    assert out["group_cohesion"] == 1.0
+    assert out["opposing_flow"] == 0.0
+
+
+def test_people_passing_head_on_is_counterflow():
+    from app.ai.perception.analytics import compute_zone_analytics
+    seq = _walk(1, 100, 300, 120) + _walk(2, 700, 400, -120)  # opposite ways, ~1-2 m apart
+    out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 2})["A"]
+    # they are within 3 m of each other for 2 of the 3 motion samples
+    assert abs(out["opposing_flow"] - 2 / 3) < 0.01
+    assert out["group_cohesion"] == 0.0
+
+
+def test_far_apart_different_directions_is_not_counterflow():
+    from app.ai.perception.analytics import compute_zone_analytics
+    seq = _walk(1, 100, 100, 120) + _walk(2, 2000, 1500, -120)  # >10 m apart
+    out = compute_zone_analytics(seq, zone_areas={"A": 50.0}, latest_counts={"A": 2})["A"]
+    assert out["opposing_flow"] == 0.0
