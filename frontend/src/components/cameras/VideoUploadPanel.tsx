@@ -49,6 +49,7 @@ export function VideoUploadPanel({
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<string>("");
+  const [detectorWarning, setDetectorWarning] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<DetectionResult | null>(null);
   const [progressPulse, setProgressPulse] = useState(0);
   const [visibleArea, setVisibleArea] = useState<string>("");
@@ -60,6 +61,7 @@ export function VideoUploadPanel({
       const [rows, det] = await Promise.all([fetchVideos(), fetchDetectorStatus()]);
       setVideos(rows);
       setEngine(`${det.backend}/${det.engine}`);
+      setDetectorWarning(det.warning || null);
     } catch (e) {
       if (e instanceof ApiError) setError(e.message);
     }
@@ -318,6 +320,7 @@ export function VideoUploadPanel({
         </div>
 
         <div className="space-y-5 p-5">
+          {detectorWarning && <Notice tone="warning">{detectorWarning}</Notice>}
           <div
             onDragOver={(e) => {
               e.preventDefault();

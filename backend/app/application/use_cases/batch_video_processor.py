@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.perception.detector import get_person_detector
 from app.ai.perception.tracker import CentroidTracker
+from app.ai.perception.video_processor import smooth_counts
 from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
 from app.core.config import settings
 from app.ai.risk.zone_metrics import build_zone_metrics, density_trend_per_min
@@ -97,7 +98,14 @@ def process_tagged_video_sync(
         raise ValueError(f"Video has invalid dimensions: {path.name}")
 
     detector = get_person_detector()
-    tracker = CentroidTracker(max_lost=20, iou_threshold=0.15, dist_threshold=60.0)
+    sample_gap = frame_stride / fps if fps > 0 else 0.0
+    tracker = CentroidTracker(
+        max_lost=20,
+        iou_threshold=0.15,
+        dist_threshold=60.0,
+        # sparse sampling: people move too far between samples to require 2 sightings
+        min_hits=1 if sample_gap > 0.6 else 2,
+    )
 
     counts: list[int] = []
     count_times: list[float] = []
@@ -124,8 +132,9 @@ def process_tagged_video_sync(
             detections = detector.detect(frame)
             active = tracker.update(detections)
 
-            # ALL detections in this video are assigned directly to its tagged zone
-            frame_count = len(active)
+            # ALL detections in this video are assigned directly to its tagged zone.
+            # Count people in view = seen now + confirmed people missed for one sample.
+            frame_count = len(tracker.present_tracks(max_gap=1))
             counts.append(frame_count)
 
             t_sec = frame_idx / fps if fps > 0 else float(frame_idx)
@@ -133,7 +142,7 @@ def process_tagged_video_sync(
             for t in active:
                 c_x = (t.bbox[0] + t.bbox[2]) / 2.0
                 c_y = (t.bbox[1] + t.bbox[3]) / 2.0
-                if t.track_id in prev_centroids:
+                if t.track_id in prev_centroids and (t_sec - prev_centroids[t.track_id][2]) <= 1.0:
                     px, py, pt = prev_centroids[t.track_id]
                     dt = max(t_sec - pt, 1e-3)
                     # Ground proxy: normalize by frame height (assuming ~15m vertical FOV)
@@ -151,7 +160,16 @@ def process_tagged_video_sync(
     finally:
         cap.release()
 
+    # one-sample spikes/dips are detector noise; the zone count is the peak of the smoothed series
+    counts = smooth_counts(counts)
     peak_count = int(max(counts)) if counts else 0
+    warnings: list[str] = []
+    if detector.info.backend != "ultralytics-yolo":
+        warnings.append(
+            "Counted with the fallback OpenCV HOG detector (YOLO not installed); counts are likely too low."
+        )
+    if processed > 0 and peak_count == 0:
+        warnings.append("No people detected in any analysed frame; zone reported as empty, not as safe.")
     effective_area = max(1.0, float(zone_area_m2))
     # Requirement 4: Density = count / zone area_m2
     density = round(float(peak_count) / effective_area, 4)
@@ -181,6 +199,7 @@ def process_tagged_video_sync(
         "opposing_flow": round(opposing, 3),
         "congestion_index": round(congestion, 3),
         "density_trend": trend,
+        "warnings": warnings,
         "abnormal_motion": 0.0,
         "error": None,
     }

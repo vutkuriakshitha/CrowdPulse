@@ -503,7 +503,9 @@ export async function fetchDetections(videoId: string): Promise<{
 }
 
 export async function fetchDetectorStatus() {
-  return request<{ engine: string; backend: string }>("/api/v1/videos/detector/status");
+  return request<{ engine: string; backend: string; fallback_detector?: boolean; warning?: string | null }>(
+    "/api/v1/videos/detector/status",
+  );
 }
 
 export type AckResult = {

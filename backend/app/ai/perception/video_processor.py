@@ -35,6 +35,8 @@ class TimelinePoint:
     active_tracks: int = 0
     mean_speed: float = 0.0
     opposing_flow: float = 0.0
+    # people the tracker saw in this sample before smoothing (count is the smoothed value)
+    raw_count: int = 0
 
 
 @dataclass
@@ -56,6 +58,21 @@ class VideoDetectionResult:
     zone_analytics: dict[str, dict]
     annotated_path: str | None = None
     preview_path: str | None = None
+    sample_gap_sec: float = 0.0
+    warnings: list[str] = field(default_factory=list)
+
+
+def smooth_counts(values: list[int], window: int = 3) -> list[int]:
+    """Centred rolling median. Removes one-sample spikes and dips (1,2,3,6,3 -> 1,2,3,3,3)
+    without lagging real changes the way a moving average does."""
+    if window <= 1 or len(values) < 3:
+        return list(values)
+    half = window // 2
+    out: list[int] = []
+    for i in range(len(values)):
+        lo, hi = max(0, i - half), min(len(values), i + half + 1)
+        out.append(int(round(float(np.median(values[lo:hi])))))
+    return out
 
 
 def _draw_detections(
@@ -399,6 +416,12 @@ def process_video_file(
         stride = max(1, int(math.ceil(total / float(max_frames))))
     else:
         stride = 1 if total > 0 else max(1, frame_stride)
+    # Time between analysed frames. Long clips are sampled sparsely, and a person can walk
+    # several metres between samples, so the tracker cannot demand two matched sightings
+    # before counting someone (that is what made counts jump 1,2,3 -> 6 and miss people).
+    sample_gap = stride / fps if fps > 0 else 0.0
+    if sample_gap > 0.6:
+        tracker = CentroidTracker(min_hits=1, max_lost=2)
     width, height = src_w, src_h
     if max(src_w, src_h) > MAX_DETECT_SIDE:
         scale = MAX_DETECT_SIDE / float(max(src_w, src_h))
@@ -559,18 +582,23 @@ def process_video_file(
         active = tracker.update(detections)
         for t in active:
             seen_tracks.add(t.track_id)
+        # people in view = matched now + confirmed people missed for one sample (occlusion)
+        present = tracker.present_tracks(max_gap=1)
 
         t_sec = idx / fps if fps > 0 else float(idx)
         frame_speeds: list[float] = []
         frame_headings: list[float] = []
 
         zone_counts: dict[str, int] = {z.code: 0 for z in zone_defs}
-        for t in active:
+        active_ids = {t.track_id for t in active}
+        for t in present:
             foot = ((t.bbox[0] + t.bbox[2]) / 2.0, t.bbox[3])
             z = assigner.assign(foot) if assigner else None
             zc = z.code if z else None
             if zc:
                 zone_counts[zc] = zone_counts.get(zc, 0) + 1
+            if t.track_id not in active_ids:
+                continue  # coasting (not seen this sample): counted, but no new motion sample
             samples.append(
                 TrackSample(
                     track_id=t.track_id,
@@ -582,7 +610,8 @@ def process_video_file(
                 )
             )
             prev = prev_centroids.get(t.track_id)
-            if prev:
+            # speed only from sightings close in time; across long gaps the ID match is a guess
+            if prev and (t_sec - prev[2]) <= 1.0:
                 dt = max(t_sec - prev[2], 1e-3)
                 dist = float(np.hypot(foot[0] - prev[0], foot[1] - prev[1]))
                 speed = (dist / 25.0) / dt
@@ -593,7 +622,7 @@ def process_video_file(
         for code in zone_series:
             zone_series[code].append(int(zone_counts.get(code, 0)))
 
-        count = len(active)
+        count = len(present)
         confs = [t.confidence for t in active]
         avg_conf = float(np.mean(confs)) if confs else 0.0
         mean_speed = float(np.mean(frame_speeds)) if frame_speeds else 0.0
@@ -610,9 +639,10 @@ def process_video_file(
                 count=count,
                 avg_confidence=round(avg_conf, 3),
                 zone_counts=zone_counts,
-                active_tracks=count,
+                active_tracks=len(active),
                 mean_speed=round(mean_speed, 3),
                 opposing_flow=round(opposing, 3),
+                raw_count=count,
             )
         )
         counts.append(count)
@@ -628,7 +658,7 @@ def process_video_file(
 
         annotated = _draw_detections(
             frame,
-            active,
+            present,
             frame_count=count,
             unique_so_far=len(seen_tracks),
         )
@@ -673,6 +703,33 @@ def process_video_file(
         pass
 
     duration = (total / fps) if fps > 0 and total > 0 else (timeline[-1].time_sec if timeline else 0.0)
+
+    warnings: list[str] = []
+    if not use_density:
+        # one-sample spikes/dips are detector noise, not people arriving and leaving
+        counts = smooth_counts(counts)
+        for code in list(zone_series):
+            zone_series[code] = smooth_counts(zone_series[code])
+        for i, tp in enumerate(timeline):
+            tp.count = counts[i]
+            tp.zone_counts = {c: zone_series[c][i] for c in zone_series}
+        if det.info.backend != "ultralytics-yolo":
+            warnings.append(
+                "Counted with the fallback OpenCV HOG detector because YOLO is not installed. "
+                "HOG misses small, seated and partly hidden people, so counts are likely too low. "
+                "Install YOLO: pip install -r requirements-ml.txt"
+            )
+        if processed > 0 and not any(raw for raw in (tp.raw_count for tp in timeline)):
+            warnings.append(
+                "No people were detected in any analysed frame. If the video does show people, "
+                "the detector could not see them (too small, too dark, or HOG fallback); "
+                "the zone is reported as empty, not as safe."
+            )
+        if sample_gap > 1.0:
+            warnings.append(
+                f"Long clip: one frame analysed every {sample_gap:.1f} s, so walking speed and "
+                "flow direction are not measured for people who moved between frames."
+            )
 
     if processed == 0:
         logger.warning("pipeline.detect empty_frames path=%s — no readable frames", path.name)
@@ -778,6 +835,8 @@ def process_video_file(
         zone_analytics=zone_analytics,
         annotated_path=annotated_path,
         preview_path=preview_path,
+        sample_gap_sec=round(sample_gap, 3),
+        warnings=warnings,
     )
 
 
@@ -798,6 +857,8 @@ def result_to_dict(result: VideoDetectionResult) -> dict:
         "zone_analytics": result.zone_analytics,
         "timeline": [asdict(p) for p in result.timeline],
         "sample_boxes": result.sample_boxes,
+        "sample_gap_sec": result.sample_gap_sec,
+        "warnings": result.warnings,
         "annotated_path": result.annotated_path,
         "preview_path": result.preview_path,
     }

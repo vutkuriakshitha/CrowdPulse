@@ -156,6 +156,16 @@ class CentroidTracker:
 
         return [t for t in self.tracks.values() if t.time_since_update == 0 and t.confirmed]
 
+    def present_tracks(self, max_gap: int = 1) -> list[Track]:
+        """Confirmed people believed to be in view: matched this sample, or missed for at
+        most ``max_gap`` samples (a short occlusion or a detector miss is not the person
+        leaving). Counting these instead of only this-frame matches stops the count
+        flickering 5-3-5 when the detector misses someone for one frame."""
+        return [
+            t for t in self.tracks.values()
+            if t.confirmed and t.time_since_update <= max_gap
+        ]
+
     # ------------------------------------------------------------------ internals
     def _apply(self, tr: Track, box: list[float], conf: float) -> None:
         old_c = tr.centroid

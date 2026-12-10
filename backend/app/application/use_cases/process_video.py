@@ -327,11 +327,9 @@ class ProcessVideoUseCase:
                 "empty_detections": empty_detections,
                 "annotated_url": annotated_url,
                 "preview_url": preview_url,
-                "warning": (
-                    "No people detected in sampled frames. Twin updated with zero counts."
-                    if empty_detections
-                    else None
-                ),
+                # every honest caveat about this count (fallback detector, nothing found, sparse sampling)
+                "warnings": list(result.warnings),
+                "warning": " ".join(result.warnings) or None,
             }
         except (FileNotFoundError, ValueError):
             row.status = "failed"

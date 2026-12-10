@@ -32,6 +32,84 @@ class EngineInfo:
     backend: str
 
 
+def _nms(dets: list[Detection], iou_thr: float) -> list[Detection]:
+    """Greedy class-agnostic NMS; also drops a box mostly contained in a stronger one
+    (tile seams produce half-person boxes inside a full-person box)."""
+    if not dets:
+        return []
+    order = sorted(dets, key=lambda d: d.confidence, reverse=True)
+    keep: list[Detection] = []
+    for d in order:
+        x1, y1, x2, y2 = d.bbox
+        area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+        dup = False
+        for k in keep:
+            kx1, ky1, kx2, ky2 = k.bbox
+            iw = max(0.0, min(x2, kx2) - max(x1, kx1))
+            ih = max(0.0, min(y2, ky2) - max(y1, ky1))
+            inter = iw * ih
+            if inter <= 0:
+                continue
+            karea = max(0.0, kx2 - kx1) * max(0.0, ky2 - ky1)
+            iou = inter / (area + karea - inter + 1e-9)
+            if iou >= iou_thr or inter / max(min(area, karea), 1e-9) >= 0.8:
+                dup = True
+                break
+        if not dup:
+            keep.append(d)
+    return keep
+
+
+def tile_windows(w: int, h: int, tile: int, overlap: float) -> list[tuple[int, int, int, int]]:
+    """Overlapping tile windows (x1, y1, x2, y2) covering a w x h frame."""
+    tile = max(64, int(tile))
+    step = max(32, int(tile * (1.0 - min(max(overlap, 0.0), 0.9))))
+
+    def starts(total: int) -> list[int]:
+        if total <= tile:
+            return [0]
+        xs = list(range(0, total - tile + 1, step))
+        if xs[-1] != total - tile:
+            xs.append(total - tile)
+        return xs
+
+    return [(x, y, min(x + tile, w), min(y + tile, h)) for y in starts(h) for x in starts(w)]
+
+
+def should_tile(mode: str, w: int, h: int, tile: int) -> bool:
+    mode = (mode or "auto").lower()
+    if mode in ("off", "false", "0", "no"):
+        return False
+    if mode in ("on", "true", "1", "yes"):
+        return True
+    # auto: the frame is clearly bigger than one model input, so distant people would be
+    # shrunk below what the model can see in a single full-frame pass
+    return max(w, h) >= int(tile * 1.4)
+
+
+def tiled_detect(
+    frame: np.ndarray,
+    detect_fn,
+    *,
+    tile: int,
+    overlap: float,
+    iou_thr: float,
+) -> list[Detection]:
+    """Full-frame pass (for large/near people) + overlapping tiles (for small/far people),
+    merged with NMS. ``detect_fn(img) -> list[Detection]`` in that image's coordinates."""
+    h, w = frame.shape[:2]
+    merged: list[Detection] = list(detect_fn(frame))
+    for x1, y1, x2, y2 in tile_windows(w, h, tile, overlap):
+        if x1 == 0 and y1 == 0 and x2 == w and y2 == h:
+            continue
+        for d in detect_fn(frame[y1:y2, x1:x2]):
+            bx1, by1, bx2, by2 = d.bbox
+            merged.append(
+                Detection(bbox=[bx1 + x1, by1 + y1, bx2 + x1, by2 + y1], confidence=d.confidence)
+            )
+    return _nms(merged, iou_thr)
+
+
 class PersonDetector:
     def detect(self, frame: np.ndarray) -> list[Detection]:
         raise NotImplementedError
@@ -62,6 +140,18 @@ class YoloPersonDetector(PersonDetector):
         return EngineInfo(name=self._name, backend="ultralytics-yolo")
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
+        h, w = frame.shape[:2]
+        if should_tile(settings.yolo_tiling, w, h, settings.yolo_tile_size):
+            return tiled_detect(
+                frame,
+                self._detect_once,
+                tile=settings.yolo_tile_size,
+                overlap=settings.yolo_tile_overlap,
+                iou_thr=self.iou,
+            )
+        return self._detect_once(frame)
+
+    def _detect_once(self, frame: np.ndarray) -> list[Detection]:
         results = self.model.predict(
             frame,
             conf=self.conf,
@@ -98,31 +188,33 @@ class HogPersonDetector(PersonDetector):
     def info(self) -> EngineInfo:
         return EngineInfo(name="hog-pedestrian", backend="opencv")
 
+    # The default people detector uses a 64x128 window, so a person must be ~100+ px tall
+    # to be found. The old code shrank frames to 480 px, which made typical CCTV people
+    # ~50 px tall and HOG found almost nobody. Work at ~1150 px on the long side instead.
+    MIN_SIDE = 960
+    MAX_SIDE = 1280
+
     def detect(self, frame: np.ndarray) -> list[Detection]:
-        # Downscale large frames for demo speed; HOG is expensive on full HD
         h, w = frame.shape[:2]
-        scale = 1.0
-        img = frame
-        target = 480
-        if max(h, w) > target:
-            scale = target / max(h, w)
-            img = self.cv2.resize(frame, (int(w * scale), int(h * scale)))
-        elif max(h, w) < 360:
-            scale = 360 / max(h, w)
-            img = self.cv2.resize(frame, (int(w * scale), int(h * scale)))
-        # Larger stride / scale step = fewer windows = faster
+        side = max(h, w)
+        target = min(max(side * 1.5, self.MIN_SIDE), self.MAX_SIDE)
+        scale = target / float(side)
+        img = frame if abs(scale - 1.0) < 1e-3 else self.cv2.resize(
+            frame, (int(w * scale), int(h * scale)), interpolation=self.cv2.INTER_LINEAR
+        )
         rects, weights = self.hog.detectMultiScale(
-            img, winStride=(16, 16), padding=(8, 8), scale=1.1
+            img, winStride=(8, 8), padding=(8, 8), scale=1.05
         )
         out: list[Detection] = []
-        inv = 1.0 / scale if scale else 1.0
+        inv = 1.0 / scale
         for (x, y, bw, bh), weight in zip(rects, weights):
+            conf = float(np.ravel(weight)[0]) if np.size(weight) else 0.0
+            if conf < 0.3:
+                continue  # weakest SVM responses are mostly background texture
             x1, y1 = x * inv, y * inv
             x2, y2 = (x + bw) * inv, (y + bh) * inv
-            out.append(
-                Detection(bbox=[float(x1), float(y1), float(x2), float(y2)], confidence=float(weight))
-            )
-        return out
+            out.append(Detection(bbox=[float(x1), float(y1), float(x2), float(y2)], confidence=conf))
+        return _nms(out, 0.45)
 
 
 @lru_cache(maxsize=1)
@@ -150,6 +242,16 @@ def detector_status() -> dict[str, Any]:
         "yolo_imgsz": settings.yolo_imgsz,
         "yolo_conf": settings.yolo_conf,
         "yolo_iou": settings.yolo_iou,
+        "yolo_tiling": settings.yolo_tiling,
+        "yolo_tile_size": settings.yolo_tile_size,
+        "fallback_detector": det.info.backend != "ultralytics-yolo",
+        "warning": (
+            None
+            if det.info.backend == "ultralytics-yolo"
+            else "YOLO is not installed, so the weak OpenCV HOG detector is counting people. "
+            "Counts will miss small, sitting or partly hidden people. "
+            "Install it with: pip install -r requirements-ml.txt"
+        ),
         "demo_frame_stride": settings.demo_frame_stride,
         "demo_max_frames": settings.demo_max_frames,
     }
