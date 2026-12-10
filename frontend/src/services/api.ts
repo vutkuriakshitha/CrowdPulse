@@ -51,7 +51,10 @@ export type TwinAction = {
   action_type: string;
   title: string;
   priority?: number;
+  /** Trigger strength 0..1 (0.5 = just at the playbook threshold), not a probability. */
   confidence?: number;
+  /** trigger: measured condition that fired the action; model_probability: GB cross-check. */
+  payload?: { trigger?: string | null; model_probability?: number | null; [k: string]: unknown };
   status?: ActionStatus | string;
   acked_by?: string;
   acked_by_name?: string;

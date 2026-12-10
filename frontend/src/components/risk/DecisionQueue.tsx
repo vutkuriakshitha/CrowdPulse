@@ -112,11 +112,17 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
                             {act.title}
                           </div>
                           {conf != null && (
-                            <span className="shrink-0 text-xs text-mist" title="Model confidence for this action">
-                              <b className="font-mono text-ink">{Math.round(conf * 100)}%</b> conf.
+                            <span
+                              className="shrink-0 text-xs text-mist"
+                              title="Trigger strength: how far the live readings are past this action's threshold. 50% = just at the threshold."
+                            >
+                              <b className="font-mono text-ink">{Math.round(conf * 100)}%</b> match
                             </span>
                           )}
                         </div>
+                        {typeof act.payload?.trigger === "string" && act.payload.trigger && (
+                          <p className="mt-1 text-xs text-mist">Triggered by: {act.payload.trigger}</p>
+                        )}
                         {conf != null && (
                           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/60">
                             <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(conf * 100)}%` }} />

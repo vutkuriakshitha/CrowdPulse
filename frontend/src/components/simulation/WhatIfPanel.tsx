@@ -269,8 +269,8 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
                         {a.title}
                       </span>
                       {typeof a.confidence === "number" && (
-                        <span className="shrink-0 text-xs text-mist">
-                          <b className="font-mono text-ink">{Math.round(a.confidence * 100)}%</b> conf.
+                        <span className="shrink-0 text-xs text-mist" title="Trigger strength: how far the readings are past this action's threshold. 50% = just at the threshold.">
+                          <b className="font-mono text-ink">{Math.round(a.confidence * 100)}%</b> match
                         </span>
                       )}
                     </li>

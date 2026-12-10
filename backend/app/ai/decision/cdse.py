@@ -1,8 +1,10 @@
 
-"""Cognitive Decision Support Engine (CDSE) — ML-first recommendations.
+"""Cognitive Decision Support Engine (CDSE).
 
-Primary intelligence: Gradient Boosting multi-label action recommender.
-Secondary layer: hard safety constraints and monitored-zone validation.
+Actions come from the response playbook in ml_recommender (each with the measured
+condition that triggered it and a graded strength); a Gradient Boosting model is
+reported alongside as a cross-check. Safety constraints and monitored-zone validation
+then remove actions that cannot be carried out.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ class CognitiveDecisionSupportEngine:
             return DecisionAction(
                 action_type=action_type,
                 title=(
-                    f"Open {redirect_exit} — alternative for Zone {zone_code} "
+                    f"Open {redirect_exit} via Zone {redirect_serving_zone} "
                     f"(vs Zone {zone_code})"
                 ),
                 payload={
@@ -182,6 +184,16 @@ class CognitiveDecisionSupportEngine:
             confidence=round(score, 3),
         )
 
+    @staticmethod
+    def _with_trigger(r, action: DecisionAction) -> DecisionAction:
+        """Attach what triggered the action, so the card can say *why* and how strongly."""
+        action.payload = {
+            **action.payload,
+            "trigger": getattr(r, "trigger", "") or None,
+            "model_probability": getattr(r, "model_probability", None),
+        }
+        return action
+
     def recommend(
         self,
         *,
@@ -242,7 +254,7 @@ class CognitiveDecisionSupportEngine:
             band=risk.band.value,
             features=features,
             threshold=0.45,
-            top_k=6,
+            top_k=len(ActionType),
         )
 
         # Preserve original model output to explain unavailable options.
@@ -255,7 +267,7 @@ class CognitiveDecisionSupportEngine:
         )
 
         actions = [
-            self._action_card(
+            self._with_trigger(r, self._action_card(
                 r.action_type,
                 zone_code=zone_code,
                 available_exits=safe_exits,
@@ -267,7 +279,7 @@ class CognitiveDecisionSupportEngine:
                 redirect_exit=redirect_exit,
                 redirect_serving_zone=redirect_serving_zone,
                 all_zone_risks=all_zone_risks,
-            )
+            ))
             for r in ranked
         ]
 
@@ -289,7 +301,7 @@ class CognitiveDecisionSupportEngine:
             )
 
             actions.append(
-                self._action_card(
+                self._with_trigger(source, self._action_card(
                     ActionType.REDIRECT_ZONE,
                     zone_code=zone_code,
                     available_exits=[],
@@ -299,7 +311,7 @@ class CognitiveDecisionSupportEngine:
                     risk=risk,
                     redirect_target=None,
                     all_zone_risks=all_zone_risks,
-                )
+                ))
             )
 
         # Report unavailable exits instead of silently removing them.
@@ -320,7 +332,7 @@ class CognitiveDecisionSupportEngine:
             )
 
             actions.append(
-                self._action_card(
+                self._with_trigger(source, self._action_card(
                     ActionType.OPEN_EXIT,
                     zone_code=zone_code,
                     available_exits=[],
@@ -329,13 +341,8 @@ class CognitiveDecisionSupportEngine:
                     priority=source.priority,
                     risk=risk,
                     redirect_exit=None,
-                )
+                ))
             )
-
-        top_feats = ", ".join(
-            f"{n}={v:.2f}"
-            for n, v in self.recommender.top_feature_importances(3)
-        )
 
         confs = ", ".join(
             f"{a.action_type.value}:{a.confidence:.2f}"
@@ -362,11 +369,10 @@ class CognitiveDecisionSupportEngine:
             )
 
         rationale = (
-            f"Gradient Boosting recommender selected {len(actions)} actions "
+            f"Response playbook selected {len(actions)} actions "
             f"for zone {zone_code} (DCRS={risk.dcrs:.1f}, "
             f"band={risk.band.value}). "
-            f"Model confidences [{confs}]. "
-            f"Top model features: {top_feats}. "
+            f"Trigger strength [{confs}] (0.50 = at threshold). "
             f"{cross_zone_note} {exit_note} "
             "Safety constraints filtered unsafe actions."
         )

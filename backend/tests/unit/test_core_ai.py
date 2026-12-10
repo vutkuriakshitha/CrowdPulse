@@ -81,7 +81,9 @@ def test_cdse_emits_ml_ranked_recommendations():
         feature_values=feats,
     )
     assert bundle.actions
-    assert "Gradient Boosting" in bundle.rationale
+    assert "Response playbook" in bundle.rationale
+    assert all(0.0 < a.confidence < 1.0 for a in bundle.actions)
+    assert all(a.payload.get("trigger") for a in bundle.actions)
     assert all(0.0 <= a.confidence <= 1.0 for a in bundle.actions)
     types = {a.action_type for a in bundle.actions}
     # High-risk dense zone should surface core operator actions
@@ -90,8 +92,8 @@ def test_cdse_emits_ml_ranked_recommendations():
         ActionType.DEPLOY_GUARDS,
         ActionType.ACTIVATE_PA,
     }
-    # Ranked by confidence descending
-    confs = [a.confidence for a in bundle.actions]
+    # Ranked by trigger strength descending ("unavailable" cards are listed last)
+    confs = [a.confidence for a in bundle.actions if not a.payload.get("reason")]
     assert confs == sorted(confs, reverse=True)
 
 
