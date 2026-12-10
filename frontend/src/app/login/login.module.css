@@ -1,5 +1,6 @@
 /* Login — light theme only. White form side, soft teal-tinted showcase side. */
 .page {
+  color-scheme: only light;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   min-height: 100vh;

@@ -9,7 +9,9 @@
    Values are RGB triplets so Tailwind can apply opacity (see tailwind.config.js).
    ───────────────────────────────────────────────────────────────────────────── */
 :root {
-  color-scheme: light;
+  /* "only light" also opts the page out of Chrome's "Auto Dark Mode for Web Contents",
+     which would otherwise invert this light UI into a dark one. */
+  color-scheme: only light;
 
   --c-canvas: 245 247 250;      /* page background, off-white */
   --c-panel: 255 255 255;       /* cards */
