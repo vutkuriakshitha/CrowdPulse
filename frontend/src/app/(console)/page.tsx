@@ -1,0 +1,170 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import clsx from "clsx";
+import { useConsole } from "@/components/console/ConsoleProvider";
+import { Icon } from "@/components/console/icons";
+import { BAND_META, Kpi, RiskBadge, Skeleton, bandOfScore } from "@/components/console/ui";
+import { ZoneRankList } from "@/components/console/ZoneRankList";
+import { ZoneDetailPanel } from "@/components/console/ZoneDetailPanel";
+import { DigitalTwinMap } from "@/components/digital-twin/DigitalTwinMap";
+import { DecisionQueue } from "@/components/risk/DecisionQueue";
+import { DetectionProofPlayer } from "@/components/cameras/DetectionProofPlayer";
+import { TrendChart } from "@/components/analytics/TrendChart";
+
+/** One sentence that tells the operator the state of the venue right now. */
+function StatusBanner() {
+  const { snap, maxRisk, peakZone, monitoredCount, openAlerts, loading } = useConsole();
+  const total = snap?.zones?.length ?? 0;
+
+  if (loading && !snap) return <Skeleton className="h-[88px] w-full rounded-2xl" />;
+
+  const band = monitoredCount ? bandOfScore(maxRisk) : "none";
+  const m = BAND_META[band];
+  let headline: string;
+  if (!monitoredCount) headline = "No zone is being monitored yet";
+  else if (band === "red") headline = `Critical crowd risk in Zone ${peakZone}`;
+  else if (band === "orange") headline = `High crowd risk in Zone ${peakZone}`;
+  else if (band === "yellow") headline = `Crowding is elevated in Zone ${peakZone}`;
+  else headline = "All monitored zones are at normal levels";
+
+  const detail = !monitoredCount
+    ? "Upload a CCTV clip to start measuring density and risk."
+    : `${monitoredCount} of ${total} zones have live data. ${
+        openAlerts ? `${openAlerts} alert${openAlerts > 1 ? "s" : ""} need a decision.` : "No decisions are waiting."
+      }`;
+
+  return (
+    <section className={clsx("flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-5 py-4", m.tint, m.border)}>
+      <div className="flex min-w-0 items-center gap-4">
+        <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-panel sm:flex">
+          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={22} className={m.text} />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-ink">{headline}</h2>
+          <p className="mt-0.5 text-sm text-mist">{detail}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {openAlerts > 0 && (
+          <Link href="/risk" className="btn-primary">
+            Review {openAlerts} alert{openAlerts > 1 ? "s" : ""}
+          </Link>
+        )}
+        <Link href="/upload" className={openAlerts > 0 ? "btn-outline" : "btn-primary"}>
+          <Icon name="upload" size={16} /> Analyse a video
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+export default function OverviewPage() {
+  const { snap, venue, loading, peakZone, maxRisk, monitoredCount, peopleInView, openAlerts, mapFlash, proof, bands, onAlertAcked } =
+    useConsole();
+  const zones = snap?.zones ?? [];
+  const [sel, setSel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sel && peakZone) setSel(peakZone);
+  }, [peakZone, sel]);
+  const selected = zones.find((z) => z.zone.code === sel) || null;
+  const peakBand = monitoredCount ? bandOfScore(maxRisk) : "none";
+  const pendingAlerts = (snap?.alerts ?? []).filter((a) =>
+    (a.actions || []).some((x) => (x.status || "pending").toLowerCase() === "pending"),
+  );
+
+  return (
+    <div className="space-y-6">
+      <StatusBanner />
+
+      <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Key figures">
+        <Kpi
+          label="People in monitored zones"
+          value={loading && !snap ? "—" : peopleInView.toLocaleString()}
+          sub={monitoredCount ? `latest count across ${monitoredCount} zone${monitoredCount > 1 ? "s" : ""}` : "no zone analysed yet"}
+          icon={<Icon name="users" size={16} />}
+        />
+        <Kpi
+          label="Highest risk score"
+          value={monitoredCount ? Math.round(maxRisk) : "—"}
+          tone={peakBand}
+          sub={monitoredCount ? <RiskBadge band={peakBand} size="sm" /> : "out of 100"}
+          icon={<Icon name="gauge" size={16} />}
+        />
+        <Kpi
+          label="Decisions waiting"
+          value={openAlerts}
+          tone={openAlerts ? "orange" : undefined}
+          sub={openAlerts ? "alerts with pending actions" : "queue is clear"}
+          icon={<Icon name="bell" size={16} />}
+        />
+        <Kpi
+          label="Zones monitored"
+          value={`${monitoredCount}/${zones.length || venue?.zones?.length || 0}`}
+          sub={`${venue?.cameras?.length ?? 0} cameras registered`}
+          icon={<Icon name="layers" size={16} />}
+        />
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-12">
+        <div className={clsx("panel p-5 xl:col-span-8", mapFlash && "map-flash-ring")}>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-ink">Live venue map</h2>
+              <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
+            </div>
+            <Link href="/twin" className="btn-ghost btn-sm">
+              Open full map <Icon name="expand" size={14} />
+            </Link>
+          </div>
+          {loading && !snap ? (
+            <Skeleton className="h-[380px] w-full" />
+          ) : (
+            <DigitalTwinMap zones={zones} peakZoneCode={peakZone} selectedCode={sel} onSelect={setSel} />
+          )}
+        </div>
+        <div className="xl:col-span-4">
+          <ZoneRankList zones={zones} selectedCode={sel} onSelect={setSel} />
+        </div>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-12">
+        <div className="xl:col-span-5">
+          <ZoneDetailPanel zone={selected} />
+        </div>
+        <div className="xl:col-span-7">
+          <DecisionQueue alerts={pendingAlerts} onAcked={onAlertAcked} limit={2} compact />
+          {pendingAlerts.length > 2 && (
+            <div className="mt-3 text-right">
+              <Link href="/risk" className="text-sm font-medium text-accent hover:underline">
+                See all {pendingAlerts.length} alerts →
+              </Link>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-12">
+        <div className="xl:col-span-7">
+          <DetectionProofPlayer
+            videoId={proof?.videoId}
+            annotatedUrl={proof?.annotatedUrl}
+            previewUrl={proof?.previewUrl}
+            maxCount={proof?.maxCount}
+            uniqueTracks={proof?.uniqueTracks}
+            filename={proof?.filename}
+          />
+        </div>
+        <div className="xl:col-span-5">
+          <TrendChart />
+        </div>
+      </section>
+
+      <p className="pb-2 text-center text-xs text-mist">
+        Bands: {(["green", "yellow", "orange", "red"] as const).map((b) => `${BAND_META[b].label} ${BAND_META[b].range}`).join(" · ")}
+        {bands.none ? ` · ${bands.none} zone${bands.none > 1 ? "s" : ""} with no data` : ""}
+      </p>
+    </div>
+  );
+}

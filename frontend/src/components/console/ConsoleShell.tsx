@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/console/icons";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
-import { BAND_SOFT, bandOfScore } from "@/components/console/ui";
+import { RiskBadge } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
 
 function useAgo(ts: number | null) {
@@ -22,12 +22,16 @@ function useAgo(ts: number | null) {
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
-    <div className={clsx("flex items-center gap-3 px-4 py-4", collapsed && "justify-center px-2")}>
-      <div className="brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold">CP</div>
+    <div className={clsx("flex h-16 items-center gap-3 border-b border-line px-4", collapsed && "justify-center px-2")}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent">
+        <svg width="20" height="14" viewBox="0 0 48 34" fill="none" aria-hidden>
+          <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
       {!collapsed && (
         <div className="min-w-0 leading-tight">
-          <div className="text-sm font-semibold text-ink">CrowdPulse</div>
-          <div className="truncate text-[11px] text-mist">Crowd safety intelligence</div>
+          <div className="text-[15px] font-semibold text-ink">CrowdPulse</div>
+          <div className="truncate text-xs text-mist">Crowd safety control room</div>
         </div>
       )}
     </div>
@@ -61,7 +65,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                 <Icon name={n.icon} size={17} />
                 {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
                 {n.href === "/risk" && openAlerts > 0 && !collapsed && (
-                  <span className="rounded-full bg-signal-red px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-signal-red px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white" aria-label={`${openAlerts} open alerts`}>
                     {openAlerts}
                   </span>
                 )}
@@ -99,7 +103,7 @@ function Notifications() {
       </button>
       {open && (
         <div className="menu-pop absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] p-1.5">
-          <div className="px-3 py-2 text-xs font-medium uppercase tracking-wider text-mist">Open alerts</div>
+          <div className="px-3 py-2 text-sm font-semibold text-ink">Open alerts</div>
           {pending.length === 0 ? (
             <p className="px-3 pb-3 text-sm text-mist">No alerts awaiting a decision.</p>
           ) : (
@@ -111,12 +115,10 @@ function Notifications() {
                     onClick={() => setOpen(false)}
                     className="flex items-start gap-3 rounded-md px-3 py-2 hover:bg-soft"
                   >
-                    <span className={clsx("mt-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold", BAND_SOFT[a.band || bandOfScore(a.dcrs)])}>
-                      {a.zone_code}
-                    </span>
-                    <span className="min-w-0 text-sm text-ink">
+                    <span className="mt-0.5 font-mono text-xs font-semibold text-ink">{a.zone_code}</span>
+                    <span className="min-w-0 flex-1 text-sm text-ink">
                       <span className="block truncate">{a.actions?.[0]?.title || "Review zone"}</span>
-                      <span className="font-mono text-[11px] text-mist">DCRS {a.dcrs?.toFixed(0)}</span>
+                      <span className="mt-1 block"><RiskBadge band={a.band} score={a.dcrs} size="sm" /></span>
                     </span>
                   </Link>
                 </li>
@@ -162,7 +164,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const live = apiOk && !stale && !error;
 
   return (
-    <div className="min-h-screen md:flex">
+    <div className="min-h-screen bg-canvas md:flex">
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
@@ -189,8 +191,8 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       {/* ── mobile drawer ── */}
       {drawer && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
-          <aside className="nav-rail absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col">
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-canvas/80 backdrop-blur-sm" onClick={() => setDrawer(false)} />
+          <aside className="nav-rail absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col shadow-pop">
             <div className="flex items-center justify-between pr-3">
               <Brand collapsed={false} />
               <button type="button" onClick={() => setDrawer(false)} className="btn-ghost !px-2" aria-label="Close menu">
@@ -208,32 +210,33 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1">
         {/* ── header ── */}
         <header className="topbar sticky top-0 z-30">
-          <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
+          <div className="flex h-16 items-center gap-3 px-4 md:px-6">
             <button type="button" onClick={() => setDrawer(true)} className="btn-ghost !px-2 md:hidden" aria-label="Open menu">
               <Icon name="menu" size={18} />
             </button>
 
             <div className="min-w-0 flex-1">
-              <div className="hidden truncate text-[11px] text-mist sm:block">
+              <div className="hidden truncate text-xs text-mist sm:block">
                 {found?.group || "Console"} <span className="mx-1">/</span> {found?.item.label || "Page"}
               </div>
-              <h1 className="truncate text-base font-semibold leading-tight text-ink">{found?.item.title || "CrowdPulse"}</h1>
+              <h1 className="truncate text-lg font-semibold leading-tight text-ink">{found?.item.title || "CrowdPulse"}</h1>
             </div>
 
             <div className="flex items-center gap-2">
               <div
-                className="hidden items-center gap-2 rounded-lg border border-line bg-soft/60 px-3 py-1.5 text-sm text-ink lg:flex"
+                className="hidden items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-sm text-ink lg:flex"
                 title="Active venue"
               >
                 <Icon name="pin" size={14} className="text-mist" />
                 <span className="max-w-[200px] truncate">{venue?.name || "Loading venue…"}</span>
               </div>
               <span className="chip !hidden sm:!inline-flex" title={live ? "Receiving live data" : "Data is stale or the backend is unreachable"}>
-                <span className={clsx("h-1.5 w-1.5 rounded-full", live ? "live-dot" : "bg-signal-orange")} />
-                {live ? "Live" : ago === null ? "Connecting" : "Stale"}
+                <span className={clsx("h-2 w-2 rounded-full", live ? "live-dot" : "bg-signal-orange")} />
+                <span className="font-medium text-ink">{live ? "Live" : ago === null ? "Connecting" : "Stale"}</span>
+                {ago !== null && <span className="tabular-nums">· {ago}s ago</span>}
               </span>
               <span className="chip !hidden md:!inline-flex" title="Backend API">
-                <span className={clsx("h-1.5 w-1.5 rounded-full", apiOk ? "bg-signal-green" : "bg-signal-red")} />
+                <span className={clsx("h-2 w-2 rounded-full", apiOk ? "bg-signal-green" : "bg-signal-red")} />
                 API {apiOk ? "online" : "offline"}
               </span>
               <Notifications />
@@ -242,9 +245,9 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-8">
+        <main className="mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
           {error && (
-            <p className="mb-5 rounded-lg border border-signal-orange/40 bg-signal-orange/10 px-3 py-2 text-sm text-signal-orange">
+            <p role="alert" className="mb-5 rounded-xl border border-signal-orange/30 bg-tint-orange px-4 py-3 text-sm text-signal-orange">
               {error}
             </p>
           )}

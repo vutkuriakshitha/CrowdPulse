@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getApiBase } from "@/services/api";
 import { getToken } from "@/services/auth";
+import { Empty } from "@/components/console/ui";
 
 type Props = {
   videoId?: string | null;
@@ -14,74 +16,66 @@ type Props = {
   tall?: boolean;
 };
 
-/**
- * Prominent YOLO proof player: numbered boxes + people-in-frame banner.
- */
-export function DetectionProofPlayer({
-  videoId,
-  annotatedUrl,
-  previewUrl,
-  maxCount,
-  filename,
-  tall = false,
-}: Props) {
+/** Annotated CCTV evidence: numbered person boxes, or a density heatmap for very dense crowds. */
+export function DetectionProofPlayer({ annotatedUrl, previewUrl, maxCount, uniqueTracks, filename, tall = false }: Props) {
   const token = typeof window !== "undefined" ? getToken() : null;
   const [failed, setFailed] = useState(false);
-  const bust = "v=h264";
 
   const withAuth = (url: string | null | undefined) => {
     if (!url || !token) return null;
     const base = url.startsWith("http") ? url : `${getApiBase()}${url}`;
     const join = base.includes("?") ? "&" : "?";
-    return `${base}${join}token=${encodeURIComponent(token)}&${bust}`;
+    return `${base}${join}token=${encodeURIComponent(token)}&v=h264`;
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const annSrc = useMemo(() => withAuth(annotatedUrl || null), [annotatedUrl, token]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const posterSrc = useMemo(() => withAuth(previewUrl || null), [previewUrl, token]);
 
-  useEffect(() => {
-    setFailed(false);
-  }, [annSrc]);
+  useEffect(() => setFailed(false), [annSrc]);
 
   if (!annSrc && !posterSrc) {
     return (
-      <div className="panel flex min-h-[280px] flex-col items-center justify-center p-8 text-center">
-        <h2 className="text-sm font-semibold text-ink">No analysed footage yet</h2>
-        <p className="mt-1 max-w-md text-sm text-mist">
-          Upload a CCTV clip in Video Upload. The annotated result (person boxes, or a density heatmap for
+      <section className="panel">
+        <div className="border-b border-line px-5 py-3.5">
+          <h2 className="text-[15px] font-semibold text-ink">Detection evidence</h2>
+        </div>
+        <Empty title="No analysed footage yet" action={<Link href="/upload" className="btn-primary">Upload a video</Link>}>
+          After a clip is analysed, the annotated video (a numbered box on each person, or a density heatmap for very
           dense crowds) appears here.
-        </p>
-        <a href="/upload" className="mt-4 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110">
-          Upload a video
-        </a>
-      </div>
+        </Empty>
+      </section>
     );
   }
 
   const playable = !!annSrc && !failed;
+  const mediaCls = `mx-auto w-full object-contain ${tall ? "max-h-[72vh]" : "max-h-[460px]"}`;
 
   return (
-    <div className="panel overflow-hidden p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+    <section className="panel overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">Latest analysed footage</h2>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-mist">{filename || "CCTV clip"}</p>
+          <h2 className="text-[15px] font-semibold text-ink">Detection evidence</h2>
+          <p className="mt-0.5 truncate text-xs text-mist">{filename || "CCTV clip"}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="chip">
-            peak <b className="font-mono text-ink">{maxCount != null ? maxCount?.toLocaleString() : "—"}</b> people
+            Peak <b className="font-mono text-ink">{maxCount != null ? maxCount.toLocaleString() : "—"}</b> people in frame
           </span>
-          <span className="chip hidden sm:inline-flex">
-            red = packed · banner = count in frame
-          </span>
+          {uniqueTracks != null && (
+            <span className="chip">
+              <b className="font-mono text-ink">{uniqueTracks.toLocaleString()}</b> tracked IDs
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="bg-black">
+      <div className="media-frame">
         {playable ? (
           <video
             key={annSrc}
-            className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full bg-black object-contain`}
+            className={mediaCls}
             controls
             autoPlay
             muted
@@ -97,16 +91,16 @@ export function DetectionProofPlayer({
         ) : (
           posterSrc && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={posterSrc} alt="Annotated frame" className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full object-contain`} />
+            <img src={posterSrc} alt="Annotated frame from the analysed clip" className={mediaCls} />
           )
         )}
       </div>
 
       {failed && (
-        <p className="border-t border-line px-4 py-2 text-xs text-signal-orange">
-          This browser could not play the clip, so the still frame is shown instead.
+        <p className="border-t border-line bg-tint-orange px-5 py-2 text-xs text-signal-orange">
+          This browser could not play the clip, so the saved still frame is shown instead.
         </p>
       )}
-    </div>
+    </section>
   );
 }

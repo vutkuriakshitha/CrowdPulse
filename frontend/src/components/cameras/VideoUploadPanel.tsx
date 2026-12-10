@@ -14,6 +14,8 @@ import {
   VideoAsset,
 } from "@/services/api";
 import { getToken } from "@/services/auth";
+import clsx from "clsx";
+import { Notice, RiskBadge } from "@/components/console/ui";
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -299,163 +301,156 @@ export function VideoUploadPanel({
           setMessage(`Selected ${f.name} (${formatBytes(f.size)}) — click Analyze CCTV`);
   };
 
+  const zoneEntries = lastResult ? Object.entries(lastResult.zone_summary || lastResult.summary.zone_summary || {}) : [];
+  const isDensity = lastResult?.backend === "density-map";
+
   return (
-    <div className="panel panel-teal p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="section-label text-sm font-semibold text-ink">Upload CCTV video</h2>
-        <span className="font-mono text-[10px] text-mist">{engine || "detector…"}</span>
-      </div>
-
-      <div
-        onDragOver={(e) => { e.preventDefault(); if (!busy) setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => { e.preventDefault(); setDragOver(false); if (!busy) pick(e.dataTransfer.files?.[0] || null); }}
-        className={`rounded-lg border border-dashed p-5 transition-colors ${dragOver ? "border-accent bg-accent/10" : "border-line bg-soft/40"}`}
-      >
-        <p className="mb-3 text-sm text-ink">Drag a CCTV clip here, or browse</p>
-        <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-mist">
-          Upload a real CCTV clip (MP4 / MOV / AVI / MKV / WEBM, max {formatBytes(MAX_UPLOAD_BYTES)})
-        </label>
-        <input
-          type="file"
-          accept="video/*,.mp4,.avi,.mov,.mkv,.webm,.mpeg,.mpg,.m4v,.ts"
-          disabled={busy}
-          onClick={(e) => {
-            // Allow selecting the same file again
-            (e.target as HTMLInputElement).value = "";
-          }}
-          onChange={(e) => pick(e.target.files?.[0] || null)}
-          className="block w-full cursor-pointer text-sm text-mist file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-on-accent"
-        />
-        {file && (
-          <p className="mt-2 rounded border border-accent/30 bg-accent/10 px-2 py-1 font-mono text-xs text-accent">
-            Ready: {file.name} · {formatBytes(file.size)}
-          </p>
-        )}
-        <label className="mt-3 block text-xs text-mist">
-          Visible ground area (m²) — optional
-          <input
-            type="number"
-            min={1}
-            step="any"
-            value={visibleArea}
-            onChange={(e) => setVisibleArea(e.target.value)}
-            placeholder="e.g. 120 (street 12 m × 10 m). Empty = use venue zone areas"
-            className="mt-1 block w-full rounded border border-accent/30 bg-soft px-2 py-1 font-mono text-xs text-ink"
-          />
-          <span className="mt-1 block">
-            Close-up cameras see only part of a zone. Enter the ground area the camera really covers so
-            people/m² is true density.
+    <div className="space-y-6">
+      <section className="panel">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">Analyse CCTV footage</h2>
+            <p className="mt-0.5 text-xs text-mist">Detect people, measure each zone, then score risk and recommend actions.</p>
+          </div>
+          <span className="chip" title="Person detector currently loaded on the backend">
+            Detector: <b className="font-mono text-ink">{engine || "checking…"}</b>
           </span>
-        </label>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onAnalyzeCctv}
-            disabled={busy || !file}
-            className="rounded bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
-          >
-            {phase === "analyze" || phase === "pipeline" ? "Analyzing…" : "Analyze CCTV"}
-          </button>
-          <button
-            type="button"
-            onClick={() => onOneClickPipeline()}
-            disabled={busy}
-            className="rounded border border-accent px-3 py-2 text-sm font-medium text-accent hover:bg-accent/10 disabled:opacity-50"
-          >
-            {phase === "pipeline" && !file ? "Running pipeline…" : "Re-run latest / samples"}
-          </button>
-          {file && (
-            <span className="font-mono text-xs text-mist">
-              {file.name} · {formatBytes(file.size)}
-            </span>
-          )}
         </div>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {(
-            [
-              ["sparse_crowd.mp4", "Sparse"],
-              ["medium_crowd.mp4", "Medium"],
-              ["dense_crowd.mp4", "Dense"],
-              ["real_world_crowd.mp4", "Real CCTV"],
-            ] as const
-          ).map(([fname, label]) => (
-            <button
-              key={fname}
-              type="button"
-              disabled={busy}
-              onClick={() => onOneClickPipeline(fname)}
-              className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-accent/50 hover:text-ink disabled:opacity-50"
-            >
-              Sample: {label}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 font-mono text-[10px] text-mist">
-          Real CCTV: choose a file then <span className="text-ink/75">Analyze CCTV</span>. The
-          pipeline samples frames across the whole clip (not only the first seconds), then updates
-          the twin, risk, and recommendations. Dense sample = highest synthetic risk for rehearsal.
-        </p>
-      </div>
 
-      {busy && (
-        <div className="mt-2 rounded border border-accent/30 bg-accent/10 px-2 py-2">
-          <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-accent">
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent" />
-              {phaseLabel}
-            </span>
-            <span>please wait</span>
+        <div className="space-y-5 p-5">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!busy) setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (!busy) pick(e.dataTransfer.files?.[0] || null);
+            }}
+            className={clsx(
+              "flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+              dragOver ? "border-accent bg-accent-soft" : "border-line bg-soft/40",
+            )}
+          >
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+              </svg>
+            </div>
+            <p className="text-sm font-semibold text-ink">Drag a CCTV clip here</p>
+            <p className="mt-1 text-xs text-mist">MP4, MOV, AVI, MKV or WEBM, up to {formatBytes(MAX_UPLOAD_BYTES)}</p>
+            <label className="btn-outline btn-sm mt-4 cursor-pointer">
+              Browse files
+              <input
+                type="file"
+                accept="video/*,.mp4,.avi,.mov,.mkv,.webm,.mpeg,.mpg,.m4v,.ts"
+                disabled={busy}
+                className="sr-only"
+                onClick={(e) => {
+                  (e.target as HTMLInputElement).value = "";
+                }}
+                onChange={(e) => pick(e.target.files?.[0] || null)}
+              />
+            </label>
+            {file && (
+              <p className="mt-4 rounded-full border border-accent/30 bg-accent-soft px-3 py-1 text-sm text-accent">
+                Ready: <b>{file.name}</b> · {formatBytes(file.size)}
+              </p>
+            )}
           </div>
-          <div className="h-1.5 overflow-hidden rounded bg-soft">
-            <div
-              className="h-full rounded bg-accent/80 transition-all duration-300"
-              style={{ width: `${20 + progressPulse * 0.7}%` }}
+
+          <div>
+            <label className="field-label" htmlFor="vu-area">
+              Ground area the camera covers (m²) <span className="font-normal text-mist">optional</span>
+            </label>
+            <input
+              id="vu-area"
+              type="number"
+              min={1}
+              step="any"
+              value={visibleArea}
+              onChange={(e) => setVisibleArea(e.target.value)}
+              placeholder="e.g. 120 for a 12 m × 10 m street. Leave empty to use the venue zone areas"
+              className="field"
             />
+            <p className="field-hint">A close-up camera sees only part of a zone. Entering the real area keeps people/m² accurate.</p>
           </div>
-        </div>
-      )}
 
-      {message && (
-        <p className="mt-2 rounded border border-signal-green/30 bg-signal-green/10 px-2 py-1.5 text-xs text-signal-green">
-          {message}
-        </p>
-      )}
-      {warning && (
-        <p className="mt-2 rounded border border-signal-orange/40 bg-signal-orange/10 px-2 py-1.5 text-xs text-signal-orange">
-          {warning}
-        </p>
-      )}
-      {error && (
-        <p className="mt-2 rounded border border-signal-red/30 bg-signal-red/10 px-2 py-1.5 text-xs text-signal-red">
-          {error}
-        </p>
-      )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onAnalyzeCctv} disabled={busy || !file} className="btn-primary">
+              {phase === "analyze" || (phase === "pipeline" && !!file) ? (
+                <>
+                  <span className="spinner spinner-on-accent" aria-hidden /> Analysing…
+                </>
+              ) : (
+                "Analyse video"
+              )}
+            </button>
+            <button type="button" onClick={() => onOneClickPipeline()} disabled={busy} className="btn-outline">
+              Re-run latest upload
+            </button>
+          </div>
+
+          <div>
+            <div className="mb-2 text-xs text-mist">Or try a bundled sample clip:</div>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["sparse_crowd.mp4", "Sparse crowd"],
+                  ["medium_crowd.mp4", "Medium crowd"],
+                  ["dense_crowd.mp4", "Dense crowd"],
+                  ["real_world_crowd.mp4", "Real CCTV"],
+                ] as const
+              ).map(([fname, label]) => (
+                <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm border border-line">
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {busy && (
+            <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3" role="status">
+              <div className="mb-2 flex items-center gap-2 text-sm font-medium text-accent">
+                <span className="spinner" aria-hidden /> {phaseLabel}… please wait
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-panel">
+                <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${20 + progressPulse * 0.7}%` }} />
+              </div>
+            </div>
+          )}
+          {message && !busy && <Notice tone="success">{message}</Notice>}
+          {message && busy && <p className="text-xs text-mist">{message}</p>}
+          {warning && <Notice tone="warning">{warning}</Notice>}
+          {error && <Notice tone="error">{error}</Notice>}
+        </div>
+      </section>
 
       {lastResult && (
-        <div className="mt-3 rounded-lg border border-line bg-soft/50 p-2">
-          <div className="mb-1 text-xs font-medium text-mist">
-            Zone analytics + DCRS
-            {lastResult.peak_band
-              ? ` · peak ${lastResult.peak_zone}:${String(lastResult.peak_band).toUpperCase()} (${lastResult.peak_dcrs?.toFixed?.(0)})`
-              : ""}
+        <section className="panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+            <div>
+              <h2 className="text-[15px] font-semibold text-ink">Result of this analysis</h2>
+              <p className="mt-0.5 text-xs text-mist">
+                {isDensity ? "Very dense crowd: counted with a density map (estimate)" : "Counted with person detection and tracking"}
+              </p>
+            </div>
+            {lastResult.peak_band && (
+              <div className="flex items-center gap-2 text-sm text-mist">
+                Peak: Zone <b className="text-ink">{lastResult.peak_zone}</b>
+                <RiskBadge band={String(lastResult.peak_band)} score={Number(lastResult.peak_dcrs)} />
+              </div>
+            )}
           </div>
 
           {(lastResult.annotated_url || lastResult.preview_url) && (
-            <div className="mb-3 overflow-hidden rounded-lg border border-accent/40 bg-ink/5">
-              <div className="flex items-center justify-between border-b border-line bg-accent/10 px-2 py-1.5">
-                <span className="font-mono text-[11px] font-semibold text-accent">
-                  {lastResult.backend === "density-map" ? "Crowd density proof · heatmap" : "Detection proof · numbered persons"}
-                </span>
-                <span className="font-mono text-[10px] text-mist">
-                  max {lastResult.summary?.max_count ?? "—"} · {lastResult.backend === "density-map" ? "est. people" : "tracks"}{" "}
-                  {lastResult.summary?.unique_tracks ?? "—"}
-                </span>
-              </div>
+            <div className="media-frame border-b border-line">
               {lastResult.annotated_url ? (
                 <video
                   key={lastResult.annotated_url}
-                  className="max-h-[360px] w-full bg-black object-contain"
+                  className="mx-auto max-h-[420px] w-full object-contain"
                   controls
                   autoPlay
                   muted
@@ -467,94 +462,95 @@ export function VideoUploadPanel({
                   }
                   src={`${getApiBase()}${lastResult.annotated_url}?token=${encodeURIComponent(getToken() || "")}`}
                 />
-              ) : lastResult.preview_url ? (
+              ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={`${getApiBase()}${lastResult.preview_url}?token=${encodeURIComponent(getToken() || "")}`}
                   alt="Annotated detection preview"
-                  className="max-h-[360px] w-full object-contain"
+                  className="mx-auto max-h-[420px] w-full object-contain"
                 />
-              ) : null}
-              <p className="px-2 py-1.5 font-mono text-[10px] text-mist">
-                {lastResult.backend === "density-map" ? "Heatmap = crowd density (red = packed). Counts are density-map estimates per zone." : "Green box + #ID on each person. Banner shows live people-in-frame count."}
-              </p>
+              )}
             </div>
           )}
 
-          <div className="mb-2 grid grid-cols-2 gap-1 sm:grid-cols-4">
-            {Object.entries(lastResult.zone_summary || lastResult.summary.zone_summary || {}).map(
-              ([code, z]) => {
-                const risk = lastResult.risk_by_zone?.[code];
-                const band = risk?.band ? String(risk.band) : "";
-                const bandCls =
-                  band === "red"
-                    ? "border-signal-red/50 text-signal-red"
-                    : band === "orange"
-                      ? "border-amber-500/50 text-amber-400"
-                      : band === "yellow"
-                        ? "border-yellow-500/40 text-yellow-300"
-                        : "border-line text-mist";
-                return (
-                  <div key={code} className={`rounded border bg-soft/60 px-2 py-1 ${bandCls}`}>
-                    <div className="font-mono text-[10px] opacity-80">Zone {code}</div>
-                    <div className="text-sm font-semibold text-ink">
-                      {z.latest_count} ppl
-                      {risk ? ` · ${risk.dcrs?.toFixed(0)} ${band.toUpperCase()}` : ""}
+          <div className="space-y-5 p-5">
+            <div className="flex flex-wrap gap-2">
+              <span className="chip">
+                Peak in frame <b className="font-mono text-ink">{lastResult.summary?.max_count ?? "—"}</b>
+              </span>
+              <span className="chip">
+                {isDensity ? "Estimated people" : "Tracked IDs"} <b className="font-mono text-ink">{lastResult.summary?.unique_tracks ?? "—"}</b>
+              </span>
+              <span className="chip">
+                Engine <b className="font-mono text-ink">{lastResult.backend}/{lastResult.engine}</b>
+              </span>
+            </div>
+
+            {zoneEntries.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {zoneEntries.map(([code, z]) => {
+                  const risk = lastResult.risk_by_zone?.[code];
+                  return (
+                    <div key={code} className="rounded-xl border border-line bg-panel p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-ink">Zone {code}</span>
+                        {risk ? <RiskBadge band={String(risk.band)} score={Number(risk.dcrs)} size="sm" /> : <RiskBadge band="none" size="sm" />}
+                      </div>
+                      <div className="mt-2 font-mono text-2xl font-semibold text-ink">{z.latest_count}</div>
+                      <div className="text-xs text-mist">people (latest frame)</div>
+                      <div className="mt-2 text-xs text-mist">
+                        {Number(z.density ?? 0).toFixed(2)} /m² · {Number(z.mean_speed ?? 0).toFixed(2)} m/s
+                      </div>
                     </div>
-                    <div className="font-mono text-[10px] text-mist">
-                      dens {z.density?.toFixed(2)} · spd {(z.mean_speed ?? 0)?.toFixed(2)}
-                    </div>
-                  </div>
-                );
-              },
-            )}
-          </div>
-          <div className="mb-1 text-xs font-medium text-mist">Count timeline</div>
-          <div className="max-h-28 overflow-auto font-mono text-[10px] text-ink/75">
-            {(lastResult.timeline || []).slice(0, 20).map((p) => (
-              <div key={p.frame_index}>
-                t={p.time_sec?.toFixed(1)}s · {lastResult.backend === "density-map" ? "people" : "tracks"}={p.count}
-                {p.zone_counts
-                  ? ` · ${Object.entries(p.zone_counts)
-                      .map(([k, v]) => `${k}:${v}`)
-                      .join(" ")}`
-                  : ""}
+                  );
+                })}
               </div>
-            ))}
-            {!lastResult.timeline?.length && (
-              <div className="text-signal-orange">No timeline frames (empty or unreadable video).</div>
             )}
+
+            <details className="rounded-xl border border-line">
+              <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-ink">Count timeline ({(lastResult.timeline || []).length} sampled frames)</summary>
+              <div className="max-h-48 overflow-auto border-t border-line px-4 py-2 font-mono text-xs text-mist">
+                {(lastResult.timeline || []).slice(0, 60).map((p) => (
+                  <div key={p.frame_index}>
+                    t={p.time_sec?.toFixed(1)}s · {isDensity ? "people" : "in frame"}={p.count}
+                    {p.zone_counts
+                      ? ` · ${Object.entries(p.zone_counts)
+                          .map(([k, v]) => `${k}:${v}`)
+                          .join(" ")}`
+                      : ""}
+                  </div>
+                ))}
+                {!lastResult.timeline?.length && <div className="text-signal-orange">No timeline frames (empty or unreadable video).</div>}
+              </div>
+            </details>
           </div>
-        </div>
+        </section>
       )}
 
-      <div className="mt-3 space-y-2">
-        <div className="text-xs font-medium text-mist">Recent uploads</div>
-        {!videos.length && <p className="text-xs text-mist">No videos uploaded yet.</p>}
-        {videos.slice(0, 5).map((v) => (
-          <div
-            key={v.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-soft/50 px-3 py-2"
-          >
-            <div>
-              <div className="text-sm">{v.original_filename}</div>
-              <div className="font-mono text-[11px] text-mist">
-                {formatBytes(v.size_bytes)} · {v.source} · {v.status}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onProcess(v.id)}
-              disabled={busy || v.status === "processing"}
-              className="rounded border border-line px-2 py-1 text-xs hover:border-accent disabled:opacity-50"
-            >
-              {v.status === "processing" || (busy && phase === "detect")
-                ? "Processing…"
-                : "Process Video"}
-            </button>
-          </div>
-        ))}
-      </div>
+      <section className="panel">
+        <div className="border-b border-line px-5 py-3.5">
+          <h2 className="text-[15px] font-semibold text-ink">Recent uploads</h2>
+        </div>
+        {!videos.length ? (
+          <p className="px-5 py-6 text-sm text-mist">No videos uploaded yet.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {videos.slice(0, 8).map((v) => (
+              <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-ink">{v.original_filename}</div>
+                  <div className="text-xs text-mist">
+                    {formatBytes(v.size_bytes)} · {v.source} · <span className="text-ink">{v.status}</span>
+                  </div>
+                </div>
+                <button type="button" onClick={() => onProcess(v.id)} disabled={busy || v.status === "processing"} className="btn-outline btn-sm">
+                  {v.status === "processing" || (busy && phase === "detect") ? "Processing…" : "Analyse again"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

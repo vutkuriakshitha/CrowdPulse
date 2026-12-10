@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
-// Every colour is a CSS variable (RGB triplet) so light/dark themes swap without touching components.
+// CrowdPulse uses ONE light theme. Every colour is a CSS variable (RGB triplet) defined in globals.css.
+// There is deliberately no dark theme, no `darkMode` setting and no theme toggle.
 const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
 
 module.exports = {
@@ -14,21 +15,30 @@ module.exports = {
         ink: v("ink"),
         mist: v("mist"),
         accent: v("accent"),
+        "accent-soft": v("accent-soft"),
         "on-accent": v("on-accent"),
-        teal: v("teal"),
-        amber: v("amber"),
-        coral: v("coral"),
-        sky: v("sky"),
         signal: {
           green: v("green"),
           yellow: v("yellow"),
           orange: v("orange"),
           red: v("red"),
+          none: v("none"),
+        },
+        tint: {
+          green: v("green-tint"),
+          yellow: v("yellow-tint"),
+          orange: v("orange-tint"),
+          red: v("red-tint"),
+          none: v("none-tint"),
         },
       },
       fontFamily: {
         sans: ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
         mono: ["IBM Plex Mono", "ui-monospace", "Consolas", "monospace"],
+      },
+      boxShadow: {
+        card: "0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03)",
+        pop: "0 12px 32px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.06)",
       },
     },
   },

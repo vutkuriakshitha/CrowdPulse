@@ -1,17 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 import { useConsole } from "@/components/console/ConsoleProvider";
-import { Empty, Section } from "@/components/console/ui";
+import { Empty, RiskBadge, Section, Skeleton } from "@/components/console/ui";
 import { ZoneDetailPanel } from "@/components/console/ZoneDetailPanel";
-import { DigitalTwinMap } from "@/components/digital-twin/DigitalTwinMap";
-
-const LEGEND = [
-  ["bg-signal-green", "Low · < 40"],
-  ["bg-signal-yellow", "Elevated · 40–59"],
-  ["bg-signal-orange", "High · 60–79"],
-  ["bg-signal-red", "Critical · ≥ 80"],
-];
+import { DigitalTwinMap, zoneBand } from "@/components/digital-twin/DigitalTwinMap";
 
 export default function TwinPage() {
   const { snap, loading, peakZone, mapFlash, lastSync } = useConsole();
@@ -19,45 +13,41 @@ export default function TwinPage() {
   const [sel, setSel] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!sel && peakZone) setSel(peakZone);
-  }, [peakZone, sel]);
+    if (!sel && (peakZone || zones[0])) setSel(peakZone || zones[0]?.zone.code || null);
+  }, [peakZone, sel, zones]);
 
   const selected = zones.find((z) => z.zone.code === sel) || null;
 
   return (
     <div className="grid gap-6 xl:grid-cols-12">
       <Section
-        title="Venue twin"
+        title="Venue map"
         hint={lastSync ? `Updated ${new Date(lastSync).toLocaleTimeString()}` : "Connecting…"}
-        className={`xl:col-span-8 ${mapFlash ? "map-flash-ring" : ""}`}
-        action={
-          <ul className="hidden flex-wrap items-center gap-x-4 gap-y-1 sm:flex">
-            {LEGEND.map(([c, l]) => (
-              <li key={l} className="flex items-center gap-1.5 text-[11px] text-mist">
-                <span className={`h-2 w-2 rounded-full ${c}`} />
-                {l}
-              </li>
-            ))}
-          </ul>
-        }
+        className={clsx("xl:col-span-8", mapFlash && "map-flash-ring")}
       >
         {loading && !snap ? (
-          <div className="flex h-[480px] items-center justify-center text-sm text-mist">Loading twin…</div>
+          <Skeleton className="h-[480px] w-full" />
         ) : zones.length ? (
-          <DigitalTwinMap zones={zones} peakZoneCode={peakZone} heightClass="h-[min(58vh,520px)]" selectedCode={sel} onSelect={setSel} showLegend={false} />
+          <DigitalTwinMap zones={zones} peakZoneCode={peakZone} heightClass="h-[min(60vh,540px)]" selectedCode={sel} onSelect={setSel} />
         ) : (
-          <Empty title="No zones available">The venue has no zone data yet.</Empty>
+          <Empty title="No zones available">The venue has no zone layout yet.</Empty>
         )}
         {zones.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Choose a zone">
             {zones.map((z) => (
               <button
                 key={z.zone.id}
                 type="button"
+                role="tab"
+                aria-selected={sel === z.zone.code}
                 onClick={() => setSel(z.zone.code)}
-                className={`chip ${sel === z.zone.code ? "!border-accent !text-accent" : ""}`}
+                className={clsx(
+                  "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors",
+                  sel === z.zone.code ? "border-accent bg-accent-soft text-accent" : "border-line bg-panel text-ink hover:border-accent/50",
+                )}
               >
-                {z.zone.code}
+                <span className="font-semibold">Zone {z.zone.code}</span>
+                <RiskBadge band={zoneBand(z)} size="sm" />
               </button>
             ))}
           </div>

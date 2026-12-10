@@ -1,112 +1,80 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { getApiBase } from "@/services/api";
-import { getToken } from "@/services/auth";
+import { useEffect, useState } from "react";
+import { fetchHotspots, HotspotRow } from "@/services/api";
+import { Empty, RiskBadge, Skeleton } from "@/components/console/ui";
 
-type Props = {
-  videoId?: string | null;
-  annotatedUrl?: string | null;
-  previewUrl?: string | null;
-  maxCount?: number | null;
-  uniqueTracks?: number | null;
-  filename?: string | null;
-  tall?: boolean;
-};
-
-/**
- * Prominent YOLO proof player: numbered boxes + people-in-frame banner.
- */
-export function DetectionProofPlayer({
-  videoId,
-  annotatedUrl,
-  previewUrl,
-  maxCount,
-  filename,
-  tall = false,
-}: Props) {
-  const token = typeof window !== "undefined" ? getToken() : null;
-  const [failed, setFailed] = useState(false);
-  const bust = "v=h264";
-
-  const withAuth = (url: string | null | undefined) => {
-    if (!url || !token) return null;
-    const base = url.startsWith("http") ? url : `${getApiBase()}${url}`;
-    const join = base.includes("?") ? "&" : "?";
-    return `${base}${join}token=${encodeURIComponent(token)}&${bust}`;
-  };
-
-  const annSrc = useMemo(() => withAuth(annotatedUrl || null), [annotatedUrl, token]);
-  const posterSrc = useMemo(() => withAuth(previewUrl || null), [previewUrl, token]);
+/** Zones ranked by combined current risk and historical pattern, from GET /analytics/hotspots. */
+export function HotspotPanel() {
+  const [rows, setRows] = useState<HotspotRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setFailed(false);
-  }, [annSrc]);
-
-  if (!annSrc && !posterSrc) {
-    return (
-      <div className="panel flex min-h-[280px] flex-col items-center justify-center p-8 text-center">
-        <h2 className="text-sm font-semibold text-ink">No analysed footage yet</h2>
-        <p className="mt-1 max-w-md text-sm text-mist">
-          Upload a CCTV clip in Video Upload. The annotated result (person boxes, or a density heatmap for
-          dense crowds) appears here.
-        </p>
-        <a href="/upload" className="mt-4 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110">
-          Upload a video
-        </a>
-      </div>
-    );
-  }
-
-  const playable = !!annSrc && !failed;
+    let alive = true;
+    const load = () =>
+      fetchHotspots()
+        .then((d) => {
+          if (!alive) return;
+          setRows(d.hotspots || []);
+          setError(null);
+        })
+        .catch((e) => alive && setError(e instanceof Error ? e.message : "Hotspots unavailable"));
+    load();
+    const id = window.setInterval(load, 15000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   return (
-    <div className="panel overflow-hidden p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">Latest analysed footage</h2>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-mist">{filename || "CCTV clip"}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="chip">
-            peak <b className="font-mono text-ink">{maxCount != null ? maxCount?.toLocaleString() : "—"}</b> people
-          </span>
-          <span className="chip hidden sm:inline-flex">
-            red = packed · banner = count in frame
-          </span>
-        </div>
+    <section className="panel">
+      <div className="border-b border-line px-5 py-3.5">
+        <h2 className="text-[15px] font-semibold text-ink">Hotspot ranking</h2>
+        <p className="mt-0.5 text-xs text-mist">Zones ranked by current risk and past pattern, with the suggested response</p>
       </div>
-
-      <div className="bg-black">
-        {playable ? (
-          <video
-            key={annSrc}
-            className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full bg-black object-contain`}
-            controls
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            poster={posterSrc || undefined}
-            src={annSrc}
-            onError={() => setFailed(true)}
-          >
-            <source src={annSrc} type="video/mp4" />
-          </video>
-        ) : (
-          posterSrc && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={posterSrc} alt="Annotated frame" className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full object-contain`} />
-          )
-        )}
-      </div>
-
-      {failed && (
-        <p className="border-t border-line px-4 py-2 text-xs text-signal-orange">
-          This browser could not play the clip, so the still frame is shown instead.
-        </p>
+      {rows === null && !error ? (
+        <div className="space-y-2 p-5">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+        </div>
+      ) : error ? (
+        <Empty title="Hotspots unavailable">{error}</Empty>
+      ) : rows && rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Zone</th>
+                <th>Current risk</th>
+                <th className="text-right">Density /m²</th>
+                <th className="text-right">Hist. score</th>
+                <th>Suggested response</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.zone_code}>
+                  <td className="font-mono text-mist">{r.rank}</td>
+                  <td>
+                    <span className="font-semibold text-ink">{r.zone_code}</span> <span className="text-mist">{r.zone_name}</span>
+                  </td>
+                  <td>
+                    <RiskBadge band={r.band} score={r.current_dcrs} size="sm" />
+                  </td>
+                  <td className="text-right font-mono">{Number(r.current_density ?? 0).toFixed(2)}</td>
+                  <td className="text-right font-mono">{Number(r.historical_score ?? 0).toFixed(2)}</td>
+                  <td className="max-w-[340px] text-sm text-ink">{r.recommendation}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty title="No hotspots yet">Hotspots appear once zones have been analysed.</Empty>
       )}
-    </div>
+    </section>
   );
 }

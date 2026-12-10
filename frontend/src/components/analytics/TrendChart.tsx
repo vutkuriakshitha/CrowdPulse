@@ -1,22 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-  Legend,
-} from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fetchTrends, TrendResponse } from "@/services/api";
+import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 
+const INK = "#0f172a";
+const MIST = "#526072";
+const LINE = "#e2e8f0";
+const ACCENT = "#0f766e";
+const SCORE = "#c2410c";
 
-export function TrendChart() {
+/** Risk score and density over time for the busiest zone, with the four risk bands shaded behind. */
+export function TrendChart({ height = 280 }: { height?: number }) {
   const [data, setData] = useState<TrendResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -29,9 +28,9 @@ export function TrendChart() {
         })
         .catch(() => {
           if (!alive) return;
-          setData(null);
-          setError("Trends unavailable");
-        });
+          setError("Trend data is unavailable right now.");
+        })
+        .finally(() => alive && setLoaded(true));
     };
     load();
     const id = window.setInterval(load, 10000);
@@ -41,71 +40,80 @@ export function TrendChart() {
     };
   }, []);
 
-  const points = data?.points || [];
-  const zone = data?.zone_code || "—";
-  const source = data?.source || "—";
+  // The backend invents a projected line ("synthetic_twin") when nothing has been measured.
+  // Never plot that as if it were real: show an empty state instead.
+  const measured = !!data && !String(data.source || "").startsWith("synthetic");
+  const points = measured ? data?.points || [] : [];
 
   return (
-    <div className="panel flex flex-col overflow-hidden p-4">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-ink">Hotspots & trends</h2>
-        <span className="font-mono text-[10px] text-mist">
-          Zone {zone} · {source}
-        </span>
+    <section className="panel flex h-full flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">Risk and density over time</h2>
+          <p className="mt-0.5 text-xs text-mist">
+            {data?.zone_code ? `Zone ${data.zone_code}` : "Busiest zone"}
+            {measured && data?.source ? ` · from ${data.source === "detection_run" ? "the latest analysed clip" : "stored risk snapshots"}` : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-4 text-xs text-mist">
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded" style={{ background: SCORE }} /> Risk score
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded" style={{ background: ACCENT }} /> Density /m²
+          </span>
+        </div>
       </div>
 
-      
-
-      <div className="mt-3 border-t border-line pt-2">
-        <div className="mb-1 flex items-center justify-between">
-          <h3 className="font-mono text-[10px] uppercase tracking-wider text-mist">
-            Density / DCRS trend
-          </h3>
-          {data?.hint && <span className="max-w-[55%] truncate font-mono text-[9px] text-mist/70">{data.hint}</span>}
-        </div>
-        {error && <p className="mb-1 text-[11px] text-signal-orange">{error}</p>}
-        <div className="h-[260px]">
-          {points.length > 0 ? (
+      <div className="flex-1 p-4">
+        {!loaded ? (
+          <Skeleton className="w-full" />
+        ) : points.length > 0 ? (
+          <div style={{ height }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points}>
-                <CartesianGrid stroke="rgb(var(--c-line))" strokeDasharray="3 3" />
-                <XAxis dataKey="t" stroke="rgb(var(--c-mist))" fontSize={10} tickLine={false} />
-                <YAxis stroke="rgb(var(--c-mist))" fontSize={10} tickLine={false} width={32} />
+              <LineChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+                {(["green", "yellow", "orange", "red"] as const).map((b, i) => (
+                  <ReferenceArea
+                    key={b}
+                    yAxisId="score"
+                    y1={[0, 40, 60, 80][i]}
+                    y2={[40, 60, 80, 100][i]}
+                    fill={BAND_META[b].tintHex}
+                    fillOpacity={0.55}
+                    ifOverflow="hidden"
+                  />
+                ))}
+                <CartesianGrid stroke={LINE} strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="t"
+                  stroke={MIST}
+                  fontSize={11}
+                  tickLine={false}
+                  tickFormatter={(v) => (typeof v === "number" ? `${v.toFixed(0)}s` : String(v))}
+                />
+                <YAxis yAxisId="score" domain={[0, 100]} stroke={MIST} fontSize={11} tickLine={false} width={34} />
+                <YAxis yAxisId="density" orientation="right" stroke={MIST} fontSize={11} tickLine={false} width={34} />
                 <Tooltip
                   contentStyle={{
-                    background: "rgb(var(--c-panel))",
-                    border: "1px solid rgb(var(--c-line))",
-                    borderRadius: 8,
-                    color: "rgb(var(--c-ink))",
-                    fontSize: 11,
+                    background: "#ffffff",
+                    border: `1px solid ${LINE}`,
+                    borderRadius: 10,
+                    color: INK,
+                    fontSize: 12,
+                    boxShadow: "0 8px 24px rgb(15 23 42 / 0.1)",
                   }}
+                  labelFormatter={(v) => (typeof v === "number" ? `t = ${v.toFixed(1)} s` : String(v))}
+                  formatter={(value: number, name: string) => [Number(value).toFixed(2), name]}
                 />
-                <Legend wrapperStyle={{ fontSize: 10, color: "rgb(var(--c-mist))" }} />
-                <Line
-                  type="monotone"
-                  dataKey="density"
-                  name="Density"
-                  stroke="rgb(var(--c-accent))"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="dcrs"
-                  name="DCRS"
-                  stroke="rgb(var(--c-orange))"
-                  strokeWidth={2}
-                  dot={false}
-                />
+                <Line yAxisId="score" type="monotone" dataKey="dcrs" name="Risk score" stroke={SCORE} strokeWidth={2.2} dot={false} />
+                <Line yAxisId="density" type="monotone" dataKey="density" name="Density /m²" stroke={ACCENT} strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-mist">
-              {error || "Waiting for trend data…"}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <Empty title="No measured trend yet">{error || "Analyse a CCTV clip to see how risk and density change over time."}</Empty>
+        )}
       </div>
-    </div>
+    </section>
   );
 }

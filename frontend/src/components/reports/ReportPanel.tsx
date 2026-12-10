@@ -1,16 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { ApiError, generateReport, IncidentReportResult } from "@/services/api";
+import { Empty, Notice, RiskBadge } from "@/components/console/ui";
 
 type Props = {
   venueName?: string;
 };
 
+/** Minimal, safe Markdown view (headings, bullets, bold) rendered as React text — no raw HTML. */
+function MarkdownView({ md }: { md: string }) {
+  const inline = (t: string, key: number): ReactNode => {
+    const parts = t.split(/(\*\*[^*]+\*\*)/g);
+    return (
+      <span key={key}>
+        {parts.map((p, i) => (p.startsWith("**") && p.endsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : p))}
+      </span>
+    );
+  };
+  const out: ReactNode[] = [];
+  let list: ReactNode[] = [];
+  const flush = () => {
+    if (list.length) out.push(<ul key={`ul-${out.length}`} className="my-2 list-disc space-y-1 pl-5">{list}</ul>);
+    list = [];
+  };
+  md.split("\n").forEach((raw, i) => {
+    const line = raw.trimEnd();
+    if (/^\s*[-*] /.test(line)) {
+      list.push(<li key={i}>{inline(line.replace(/^\s*[-*] /, ""), i)}</li>);
+      return;
+    }
+    flush();
+    if (line.startsWith("### ")) out.push(<h4 key={i} className="mt-4 text-sm font-semibold text-ink">{line.slice(4)}</h4>);
+    else if (line.startsWith("## ")) out.push(<h3 key={i} className="mt-5 text-base font-semibold text-ink">{line.slice(3)}</h3>);
+    else if (line.startsWith("# ")) out.push(<h2 key={i} className="text-xl font-semibold text-ink">{line.slice(2)}</h2>);
+    else if (line.trim()) out.push(<p key={i} className="my-1.5">{inline(line, i)}</p>);
+  });
+  flush();
+  return <div className="text-sm leading-relaxed text-ink">{out}</div>;
+}
+
 export function ReportPanel({ venueName }: Props) {
   const [report, setReport] = useState<IncidentReportResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const onGenerate = async () => {
     setLoading(true);
@@ -42,68 +76,79 @@ export function ReportPanel({ venueName }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  const onCopy = async () => {
+    if (!report?.markdown) return;
+    try {
+      await navigator.clipboard.writeText(report.markdown);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
   const md = report?.markdown || "";
   const ctx = report?.context;
 
   return (
-    <div className="panel panel-risk flex h-full max-h-[520px] flex-col overflow-hidden p-3">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <section className="panel">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="section-label text-sm font-semibold text-ink">Incident Report</h2>
-          <p className="font-mono text-[10px] text-mist/80">
-            Live twin · timeline · risk · decisions
-          </p>
+          <h2 className="text-[15px] font-semibold text-ink">After-action incident report</h2>
+          <p className="mt-0.5 text-xs text-mist">Built from the live map, alert timeline and the decisions operators took</p>
         </div>
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={onGenerate}
-            disabled={loading}
-            className="rounded bg-accent px-2.5 py-1 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {loading ? "Writing…" : "Generate"}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onCopy} disabled={!md} className="btn-outline btn-sm">
+            {copied ? "Copied" : "Copy"}
           </button>
-          <button
-            type="button"
-            onClick={onDownload}
-            disabled={!md}
-            className="rounded border border-line px-2.5 py-1 text-xs text-mist hover:border-accent hover:text-ink disabled:opacity-40"
-          >
+          <button type="button" onClick={onDownload} disabled={!md} className="btn-outline btn-sm">
             Download .md
+          </button>
+          <button type="button" onClick={onGenerate} disabled={loading} className="btn-primary btn-sm">
+            {loading ? (
+              <>
+                <span className="spinner spinner-on-accent" aria-hidden /> Writing…
+              </>
+            ) : report ? (
+              "Regenerate"
+            ) : (
+              "Generate report"
+            )}
           </button>
         </div>
       </div>
 
-      {error && (
-        <p className="mb-2 rounded border border-signal-red/40 bg-signal-red/10 px-2 py-1.5 text-xs text-signal-red">
-          {error}
-        </p>
-      )}
+      <div className="p-5">
+        {error && (
+          <div className="mb-4">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
 
-      {report && (
-        <div className="mb-2 flex flex-wrap gap-2 font-mono text-[10px] text-mist">
-          <span className="rounded border border-line px-1.5 py-0.5">
-            source: {report.source || "template"}
-          </span>
-          {typeof ctx?.peak_dcrs === "number" && (
-            <span className="rounded border border-line px-1.5 py-0.5">
-              peak {ctx.peak_dcrs?.toFixed(1)}
-              {ctx.peak_zone ? ` · ${ctx.peak_zone}` : ""}
-              {ctx.peak_band ? ` · ${ctx.peak_band}` : ""}
+        {report && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="chip">
+              Written by <b className="text-ink">{report.source === "ollama" ? "local LLM (Ollama)" : "template"}</b>
             </span>
-          )}
-          {report.persisted && (
-            <span className="rounded border border-signal-green/40 px-1.5 py-0.5 text-signal-green">
-              saved
-            </span>
-          )}
-        </div>
-      )}
+            {typeof ctx?.peak_dcrs === "number" && (
+              <span className="chip">
+                Peak {ctx.peak_zone ? `Zone ${ctx.peak_zone}` : ""} <RiskBadge band={ctx.peak_band} score={ctx.peak_dcrs} size="sm" />
+              </span>
+            )}
+            {report.persisted && <span className="chip !border-signal-green/40 !bg-tint-green !text-signal-green">Saved</span>}
+          </div>
+        )}
 
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded border border-line bg-soft/50 p-2 font-mono text-[11px] text-ink/75">
-        {md ||
-          "Generate an after-action report from the live twin: peak risk, alert timeline, accepted/dismissed actions, and improvements."}
-      </pre>
-    </div>
+        {md ? (
+          <article className="mx-auto max-w-3xl rounded-xl border border-line bg-panel px-6 py-5">
+            <MarkdownView md={md} />
+          </article>
+        ) : (
+          <Empty title="No report yet">
+            Generate a report to summarise peak risk, the alert timeline, accepted and dismissed actions, and lessons learned.
+          </Empty>
+        )}
+      </div>
+    </section>
   );
 }

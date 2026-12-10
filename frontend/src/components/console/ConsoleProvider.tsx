@@ -23,7 +23,7 @@ export type DetectionProof = {
   filename?: string | null;
 };
 
-type Bands = { green: number; yellow: number; orange: number; red: number };
+type Bands = { green: number; yellow: number; orange: number; red: number; none: number };
 
 type ConsoleState = {
   user: AuthUser;
@@ -36,6 +36,7 @@ type ConsoleState = {
   mapFlash: boolean;
   proof: DetectionProof | null;
   maxRisk: number;
+  monitoredCount: number;
   peakZone: string | null;
   bands: Bands;
   peopleInView: number;
@@ -45,7 +46,8 @@ type ConsoleState = {
   onAlertAcked: (alert: TwinSnapshot["alerts"][number]) => void;
 };
 
-/** The API can return null numbers for a zone that has not been analysed yet; show them as 0 instead of crashing. */
+/** Zones the backend has not analysed yet come back with null numbers and band "unmonitored".
+ *  Keep that fact (monitored=false) so the UI shows "No data" instead of a fake 0 / Normal. */
 function cleanSnap(t: TwinSnapshot): TwinSnapshot {
   const fix = <T extends object>(o: T | null | undefined): T => {
     const r = { ...(o || {}) } as Record<string, unknown>;
@@ -54,7 +56,18 @@ function cleanSnap(t: TwinSnapshot): TwinSnapshot {
   };
   return {
     ...t,
-    zones: (t.zones || []).map((z) => ({ ...z, risk: fix(z.risk), metrics: fix(z.metrics) })),
+    zones: (t.zones || []).map((z) => {
+      const monitored =
+        z.status !== "no_data" && z.risk?.dcrs != null && (z.risk?.band as string) !== "unmonitored" && z.metrics != null;
+      return {
+        ...z,
+        monitored,
+        risk: monitored ? fix(z.risk) : { dcrs: 0, band: "unmonitored" as const },
+        metrics: fix(z.metrics),
+        explanation: z.explanation || { narrative: "" },
+        forecast_density: z.forecast_density || {},
+      };
+    }),
     alerts: (t.alerts || []).map((a) => ({ ...a, dcrs: a.dcrs ?? 0 })),
   };
 }
@@ -188,17 +201,27 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   const zones = snap?.zones;
-  const maxRisk = useMemo(() => (zones?.length ? Math.max(...zones.map((z) => z.risk.dcrs)) : 0), [zones]);
+  const monitoredZones = useMemo(() => (zones || []).filter((z) => z.monitored), [zones]);
+  const maxRisk = useMemo(
+    () => (monitoredZones.length ? Math.max(...monitoredZones.map((z) => z.risk.dcrs)) : 0),
+    [monitoredZones],
+  );
   const peakZone = useMemo(
-    () => (zones?.length ? [...zones].sort((a, b) => b.risk.dcrs - a.risk.dcrs)[0]?.zone.code ?? null : null),
-    [zones],
+    () =>
+      monitoredZones.length
+        ? [...monitoredZones].sort((a, b) => b.risk.dcrs - a.risk.dcrs)[0]?.zone.code ?? null
+        : null,
+    [monitoredZones],
   );
   const bands = useMemo<Bands>(() => {
-    const c: Bands = { green: 0, yellow: 0, orange: 0, red: 0 };
-    for (const z of zones || []) if (z.risk.band in c) c[z.risk.band as keyof Bands] += 1;
+    const c: Bands = { green: 0, yellow: 0, orange: 0, red: 0, none: 0 };
+    for (const z of zones || []) {
+      const b = z.monitored ? z.risk.band : "none";
+      if (b in c) c[b as keyof Bands] += 1;
+    }
     return c;
   }, [zones]);
-  const peopleInView = useMemo(() => (zones || []).reduce((s, z) => s + (z.metrics.count || 0), 0), [zones]);
+  const peopleInView = useMemo(() => monitoredZones.reduce((s, z) => s + (z.metrics.count || 0), 0), [monitoredZones]);
   const openAlerts = useMemo(
     () =>
       (snap?.alerts || []).filter((a) => (a.actions || []).some((x) => (x.status || "pending").toLowerCase() === "pending"))
@@ -208,8 +231,9 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-mist">
-        Checking control-room session…
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-canvas text-sm text-mist">
+        <span className="spinner" aria-hidden />
+        Checking your control-room session…
       </div>
     );
   }
@@ -227,6 +251,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         mapFlash,
         proof,
         maxRisk,
+        monitoredCount: monitoredZones.length,
         peakZone,
         bands,
         peopleInView,

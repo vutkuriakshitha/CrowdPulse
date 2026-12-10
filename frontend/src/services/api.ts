@@ -1,6 +1,8 @@
 import { clearSession, getToken } from "@/services/auth";
 
 export type RiskBand = "green" | "yellow" | "orange" | "red";
+/** "unmonitored" = the backend has no data for this zone yet (no score is calculated). */
+export type ZoneBand = RiskBand | "unmonitored";
 
 export type RiskContribution = {
   feature: string;
@@ -34,10 +36,13 @@ export type TwinZoneCard = {
   };
   risk: {
     dcrs: number;
-    band: RiskBand;
+    band: ZoneBand;
   };
   explanation: RiskExplanationPayload;
   forecast_density: Record<string, number>;
+  /** Set by the console: false when the backend sent a "no data" card for this zone. */
+  monitored?: boolean;
+  status?: string;
 };
 
 export type ActionStatus = "pending" | "accepted" | "dismissed" | "executed";
