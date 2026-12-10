@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.decision.ml_recommender import get_action_recommender
-from app.api.deps import AuthUser, get_current_user
+from app.api.deps import AuthUser, require_operator
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.models import AlertModel, DecisionModel
 from app.infrastructure.persistence.twin_store import twin_store
@@ -69,7 +69,7 @@ async def list_decisions(limit: int = 20):
 @router.post("/ack")
 async def ack_action(
     body: ActionStatusUpdate,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(require_operator),
     db: AsyncSession = Depends(get_db),
 ):
     """Accept or dismiss a recommended action (control-room operator)."""

@@ -11,13 +11,16 @@ _UPLOAD_DIR = _DATA_DIR / "uploads"
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
+DEFAULT_SECRET_KEY = "change-me-in-production"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "CrowdPulse"
     environment: str = "development"
     debug: bool = False
-    secret_key: str = "change-me-in-production"
+    secret_key: str = DEFAULT_SECRET_KEY
     # Control-room JWT auth (Telangana police / stadium ops). Set false only for local script bypass.
     auth_required: bool = True
     access_token_expire_minutes: int = 480  # 8-hour control-room shift
@@ -68,6 +71,40 @@ class Settings(BaseSettings):
     density_switch_count: int = 150     # auto: switch to density mode above this estimated count
     static_filter_max_conf: float = 0.65
     warm_models_on_startup: bool = True
+    # Demo control-room accounts (tsp.operator / tsp.admin / stadium.ops). Their passwords
+    # can be overridden with DEMO_OPERATOR_PASSWORD / DEMO_ADMIN_PASSWORD / DEMO_STADIUM_PASSWORD.
+    seed_demo_users: bool = True
+    demo_operator_password: str = "Operator@TS2026"
+    demo_admin_password: str = "Admin@TS2026"
+    demo_stadium_password: str = "Stadium@TS2026"
+    # Login brute-force protection: failed attempts per username+IP within the window
+    login_max_failures: int = 5
+    login_window_sec: int = 300
+
+    @property
+    def is_dev(self) -> bool:
+        return self.environment.strip().lower() in DEV_ENVIRONMENTS
+
+
+DEV_ENVIRONMENTS = {"development", "dev", "local", "test"}
+
+
+def check_runtime_security(s: "Settings") -> list[str]:
+    """Refuse unsafe settings outside development; return warnings for development."""
+    problems: list[str] = []
+    if s.secret_key == DEFAULT_SECRET_KEY or len(s.secret_key) < 32:
+        problems.append("SECRET_KEY is the default or shorter than 32 characters")
+    if not s.auth_required:
+        problems.append("AUTH_REQUIRED is false (every request is treated as admin)")
+    if s.seed_demo_users and s.demo_admin_password == "Admin@TS2026":
+        problems.append("demo accounts are enabled with their published passwords")
+    if problems and not s.is_dev:
+        raise RuntimeError(
+            f"Refusing to start with ENVIRONMENT={s.environment!r}: " + "; ".join(problems)
+            + ". Set a random SECRET_KEY (e.g. python -c \"import secrets;print(secrets.token_urlsafe(48))\"),"
+            " AUTH_REQUIRED=true, and SEED_DEMO_USERS=false or new DEMO_*_PASSWORD values."
+        )
+    return problems
 
 
 @lru_cache

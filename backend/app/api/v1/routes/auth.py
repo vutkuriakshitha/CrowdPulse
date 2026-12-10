@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthUser, get_current_user
+from app.core.config import settings
+from app.core.rate_limit import LoginThrottle
 from app.core.security import create_access_token, verify_password
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.models import UserModel
 
 router = APIRouter()
+login_throttle = LoginThrottle(settings.login_max_failures, settings.login_window_sec)
 
 
 class LoginRequest(BaseModel):
@@ -35,14 +38,25 @@ class LoginResponse(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(UserModel).where(UserModel.username == body.username.strip()))
+async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    username = body.username.strip()
+    key = f"{username.lower()}|{request.client.host if request.client else '-'}"
+    wait = login_throttle.retry_after(key)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+    result = await db.execute(select(UserModel).where(UserModel.username == username))
     user = result.scalar_one_or_none()
     if not user or not user.is_active or not verify_password(body.password, user.password_hash):
+        login_throttle.failed(key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
         )
+    login_throttle.succeeded(key)
 
     token = create_access_token(
         subject=user.username,

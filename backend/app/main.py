@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.api.websockets.twin import twin_ws_router
-from app.core.config import settings
+from app.core.config import check_runtime_security, settings
 from app.core.logging import setup_logging
 from app.infrastructure.persistence.database import SessionLocal, init_db
 from app.infrastructure.persistence.seed import get_demo_venue
@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     setup_logging()
+    for problem in check_runtime_security(settings):  # raises outside development
+        logger.warning("SECURITY (allowed only in development): %s", problem)
     await init_db()
     # Sync runtime twin cache from DB (single source of truth for venue topology)
     async with SessionLocal() as session:

@@ -1,6 +1,8 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+
+from app.api.deps import AuthUser, require_operator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +15,7 @@ router = APIRouter()
 
 
 @router.post("/evaluate")
-async def evaluate_risk():
+async def evaluate_risk(_: AuthUser = Depends(require_operator)):
     return EvaluateVenueRiskUseCase().execute()
 
 
