@@ -20,6 +20,7 @@ from app.ai.perception.density_counter import get_density_counter, heatmap_overl
 from app.core.config import settings
 from app.ai.perception.tracker import CentroidTracker, Track
 from app.ai.perception.zone_assigner import ZoneAssigner, ZoneDef, zones_from_venue_dict
+from app.ai.risk.zone_metrics import density_trend_per_min
 
 logger = logging.getLogger(__name__)
 
@@ -733,6 +734,7 @@ def process_video_file(
             latest_counts=latest_counts,
         )
 
+    sample_times = [p.time_sec for p in timeline]
     zone_summary: dict[str, dict] = {}
     for z in zone_defs:
         series = zone_series.get(z.code, [])
@@ -752,6 +754,10 @@ def process_video_file(
             "abnormal_motion": analytics.get("abnormal_motion", 0.0),
             "group_cohesion": analytics.get("group_cohesion", 0.0),
             "exit_pressure": analytics.get("exit_pressure", 0.0),
+            "speed_samples": int(analytics.get("speed_samples", 0) or 0),
+            # measured head-count slope over the clip (people per minute); the twin divides it
+            # by the same area it uses for density, so the forecaster gets p/m^2 per minute
+            "count_trend_per_min": density_trend_per_min(series, sample_times, 1.0),
         }
 
     return VideoDetectionResult(

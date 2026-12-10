@@ -52,6 +52,9 @@ class ZoneMetrics(BaseModel):
     historical_hotspot: float = 0.0
     emergency_flag: float = 0.0
     forecast_surge: float = 0.0
+    # Measured change in density over the observed clip/window (people per m^2 per minute).
+    # 0.0 means "no measured trend", never an assumed inflow.
+    density_trend: float = 0.0
 
 
 class RiskScore(BaseModel):

@@ -7,7 +7,7 @@ import time
 from uuid import UUID, uuid4
 
 from app.ai.decision.cdse import CognitiveDecisionSupportEngine
-from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, ZoneNodeState
+from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, state_from_metrics
 from app.ai.risk.dcrs import DCRSEngine
 from app.ai.xai.attributor import ExplainableRiskAttributor
 from app.core.config import settings
@@ -80,16 +80,8 @@ class EvaluateVenueRiskUseCase:
         states = {}
 
         for zid, m in twin_store.metrics.items():
-            states[zid] = ZoneNodeState(
-                zone_id=zid,
-                density=m.density,
-                mean_speed=m.mean_speed,
-                outflow=max(
-                    0.05,
-                    m.mean_speed * (1 - min(m.exit_pressure, 1)),
-                ),
-                inflow=0.15 + 0.1 * m.time_prior,
-            )
+            # Only the measured density trend drives the forecast; no assumed inflow.
+            states[zid] = state_from_metrics(zid, m)
 
         forecasts = self.forecaster.forecast(
             states,
@@ -112,8 +104,8 @@ class EvaluateVenueRiskUseCase:
                 fut10,
             )
 
-            if m.forecast_surge < forecast_surge:
-                m.forecast_surge = forecast_surge
+            # Recomputed every evaluation (it used to only ever go up).
+            m.forecast_surge = forecast_surge
 
             risk, feats, contribs = self.risk.evaluate(
                 m,

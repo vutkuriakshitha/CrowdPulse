@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.ai.perception.video_processor import process_video_file, result_to_dict
 from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
-from app.domain.entities.crowd import ZoneMetrics
+from app.ai.risk.zone_metrics import build_zone_metrics
 from app.infrastructure.persistence.models import (
     AlertModel,
     DetectionRunModel,
@@ -85,38 +85,28 @@ class ProcessVideoUseCase:
                 density = camera_fov_density(peak, area)
                 fov_area = max(6.0, min(area * 0.08, 20.0))
             mean_speed = float(summary.get("mean_speed") or 0.0)
-            opposing = float(summary.get("opposing_flow") or 0.0)
-            congestion = float(summary.get("congestion_index") or 0.0)
-            # Recompute pressure proxies with FOV density so DCRS can escalate on dense clips
-            abnormal = float(summary.get("abnormal_motion") or 0.0)
-            if density_mode:
-                # Density counting cannot see individuals, so do not invent signals from the head
-                # count (density already feeds the score directly):
-                #  * exit pressure builds only above ~3 people/m^2, plus real flow conflict
-                #  * a crowd that is simply standing/seated is not "slowing down": speed drop needs
-                #    prior movement, so treat near-zero speed as 'stationary' (baseline speed)
-                exit_pressure = min(2.0, max(0.0, (density - 3.0) / 3.0) + opposing * 0.5 + congestion * 0.4)
-                if mean_speed < 0.15:
-                    mean_speed = 1.2
-            else:
-                exit_pressure = min(2.0, density / 3.0 + opposing * 0.5 + congestion * 0.4)
-                if peak >= 4 and abnormal < 0.2:
-                    abnormal = min(1.0, 0.15 + peak * 0.04)
-            twin_store.metrics[zid] = ZoneMetrics(
-                zone_id=UUID(zid),
-                timestamp=now,
-                count=peak,
-                density=round(density, 4),
-                mean_speed=mean_speed,
-                opposing_flow=opposing,
-                group_cohesion=float(summary.get("group_cohesion") or 0.0),
-                abnormal_motion=abnormal,
-                exit_pressure=round(exit_pressure, 3),
-                weather_factor=0.0,
-                time_prior=0.5,
-                historical_hotspot=0.2 if code != "B" else 0.45,
-                emergency_flag=0.0,
-                forecast_surge=max(congestion, min(1.5, density / 4.0)),
+            speed_samples = int(summary.get("speed_samples") or 0)
+            if density_mode and mean_speed < 0.15:
+                # optical flow near zero = a standing/seated crowd, not a crowd that slowed down
+                speed_samples = 0
+            denom = fov_area if not density_mode else max(float(area), 1.0)
+            trend = float(summary.get("count_trend_per_min") or 0.0) / max(denom, 1.0)
+            # All values are measured; nothing is invented from the head count or zone code.
+            twin_store.set_zone_metrics(
+                zid,
+                build_zone_metrics(
+                    zid,
+                    timestamp=now,
+                    count=peak,
+                    density=density,
+                    mean_speed=mean_speed,
+                    speed_samples=speed_samples,
+                    opposing_flow=float(summary.get("opposing_flow") or 0.0),
+                    abnormal_motion=float(summary.get("abnormal_motion") or 0.0),
+                    group_cohesion=float(summary.get("group_cohesion") or 0.0),
+                    congestion_index=float(summary.get("congestion_index") or 0.0),
+                    density_trend=trend,
+                ),
             )
             # Keep raw analytics density on summary for API transparency
             summary["risk_density"] = round(density, 4)

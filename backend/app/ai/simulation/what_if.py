@@ -7,7 +7,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from app.ai.decision.cdse import CognitiveDecisionSupportEngine
-from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, ZoneNodeState
+from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, state_from_metrics
 from app.ai.risk.dcrs import DCRSEngine
 from app.ai.xai.attributor import ExplainableRiskAttributor
 from app.domain.entities.crowd import (
@@ -42,16 +42,7 @@ class WhatIfSimulator:
         *,
         horizon_minutes: int,
     ) -> float:
-        states = {
-            zid: ZoneNodeState(
-                zone_id=zid,
-                density=m.density,
-                mean_speed=m.mean_speed,
-                outflow=max(0.1, m.mean_speed * (1.0 - min(m.exit_pressure, 1.0))),
-                inflow=0.2 + 0.1 * m.time_prior,
-            )
-            for zid, m in metrics.items()
-        }
+        states = {zid: state_from_metrics(zid, m) for zid, m in metrics.items()}
         forecasts = self.forecaster.forecast(states, [horizon_minutes])
         peak = 0.0
         for zid, m in metrics.items():
@@ -69,6 +60,10 @@ class WhatIfSimulator:
         zone_meta: dict[str, dict],
     ) -> dict[str, ZoneMetrics]:
         metrics = {k: deepcopy(v) for k, v in base_metrics.items()}
+        # forecast_surge below only holds the scenario's own extra surge; the measured
+        # forecast is added on top in run().
+        for m in metrics.values():
+            m.forecast_surge = 0.0
         closed = {e.strip() for e in (scenario.close_exits or []) if e and str(e).strip()}
         code_to_id = {meta.get("code"): zid for zid, meta in zone_meta.items()}
 
@@ -160,16 +155,7 @@ class WhatIfSimulator:
 
         metrics = self._apply_scenario(scenario, base_metrics, zone_meta)
 
-        states = {
-            zid: ZoneNodeState(
-                zone_id=zid,
-                density=m.density,
-                mean_speed=m.mean_speed,
-                outflow=max(0.1, m.mean_speed * (1.0 - min(m.exit_pressure, 1.0))),
-                inflow=0.2 + 0.1 * m.time_prior,
-            )
-            for zid, m in metrics.items()
-        }
+        states = {zid: state_from_metrics(zid, m) for zid, m in metrics.items()}
         forecasts = self.forecaster.forecast(states, [scenario.horizon_minutes])
 
         peak = 0.0
@@ -179,7 +165,8 @@ class WhatIfSimulator:
 
         for zid, m in metrics.items():
             fut = forecasts[zid][scenario.horizon_minutes]
-            m.forecast_surge = self.forecaster.surge_feature(m.density, fut)
+            scenario_surge = m.forecast_surge
+            m.forecast_surge = min(2.0, scenario_surge + self.forecaster.surge_feature(m.density, fut))
             risk, feats, contribs = self.risk_engine.evaluate(
                 m, horizon_minutes=scenario.horizon_minutes
             )

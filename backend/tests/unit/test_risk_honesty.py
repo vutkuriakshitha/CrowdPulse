@@ -1,0 +1,95 @@
+"""Risk score must come from measured values: empty/sparse zones stay low, no invented surge."""
+
+import time
+from uuid import uuid4
+
+from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, state_from_metrics
+from app.ai.risk.dcrs import DCRSEngine
+from app.ai.risk.zone_metrics import build_zone_metrics, density_trend_per_min
+
+
+def _m(count, density, speed=None, samples=0, opposing=0.0, trend=0.0):
+    return build_zone_metrics(
+        str(uuid4()),
+        timestamp=time.time(),
+        count=count,
+        density=density,
+        mean_speed=speed,
+        speed_samples=samples,
+        opposing_flow=opposing,
+        density_trend=trend,
+    )
+
+
+def test_empty_zone_has_no_speed_drop_and_scores_green():
+    eng = DCRSEngine()
+    risk, feats, _ = eng.evaluate(_m(0, 0.0, speed=0.0, samples=0))
+    assert feats["speed_drop"] == 0.0
+    assert feats["opposing_flow"] == 0.0
+    assert risk.band.value == "green"
+    assert risk.dcrs < 15
+
+
+def test_unmeasured_speed_is_not_treated_as_stopped():
+    eng = DCRSEngine()
+    _, feats, _ = eng.evaluate(_m(30, 3.0, speed=None, samples=0))
+    assert feats["speed_drop"] == 0.0
+
+
+def test_slow_people_in_sparse_zone_do_not_raise_risk():
+    eng = DCRSEngine()
+    sparse, f_sparse, _ = eng.evaluate(_m(3, 0.4, speed=0.1, samples=20, opposing=0.9))
+    assert f_sparse["speed_drop"] == 0.0 and f_sparse["opposing_flow"] == 0.0
+    assert sparse.band.value == "green"
+
+
+def test_dense_slow_zone_scores_higher_than_sparse_zone():
+    eng = DCRSEngine()
+    sparse, _, _ = eng.evaluate(_m(6, 0.6, speed=1.1, samples=20))
+    dense, _, _ = eng.evaluate(_m(36, 3.6, speed=0.3, samples=20, opposing=0.6))
+    assert dense.dcrs > sparse.dcrs + 30
+    assert dense.band.value in ("orange", "red")
+
+
+def test_no_priors_are_invented():
+    m = _m(10, 1.0, speed=1.0, samples=5)
+    assert m.time_prior == 0.0
+    assert m.historical_hotspot == 0.0
+    assert m.forecast_surge == 0.0
+
+
+def test_sparse_zone_next_to_dense_zone_is_not_forecast_to_surge():
+    # Old forecaster averaged neighbour densities, so a 0.6 p/m^2 zone next to a 3.6 p/m^2
+    # zone was "forecast" to surge by ~1.45 p/m^2 and scored High.
+    a, c = "A", "C"
+    fc = ZoneGraphForecaster({a: [c], c: [a]})
+    ma = _m(6, 0.6, speed=1.1, samples=20)
+    mc = _m(36, 3.6, speed=0.4, samples=20)
+    out = fc.forecast({a: state_from_metrics(a, ma), c: state_from_metrics(c, mc)}, [10])
+    surge_a = fc.surge_feature(0.6, out[a][10])
+    assert surge_a < 0.2
+    ma.forecast_surge = surge_a
+    risk, _, _ = DCRSEngine().evaluate(ma)
+    assert risk.band.value == "green"
+
+
+def test_measured_rising_trend_produces_surge():
+    fc = ZoneGraphForecaster({})
+    m = _m(20, 2.0, speed=0.8, samples=10, trend=0.1)  # +0.1 p/m^2 per minute
+    out = fc.forecast({"Z": state_from_metrics("Z", m)}, [10])
+    assert abs(fc.surge_feature(2.0, out["Z"][10]) - 1.0) < 0.05
+
+
+def test_density_trend_needs_enough_evidence():
+    assert density_trend_per_min([1, 2], [0, 1], 10) == 0.0
+    assert density_trend_per_min([1, 2, 3, 4], [0, 1, 2, 3], 10) == 0.0  # < 5 s of video
+    # 1 person per second over 10 m^2 = 6 p/m^2 per minute
+    assert abs(density_trend_per_min([0, 5, 10, 15], [0, 5, 10, 15], 10) - 6.0) < 1e-6
+
+
+def test_different_inputs_give_different_scores():
+    eng = DCRSEngine()
+    scores = {
+        eng.evaluate(_m(n, n / 10, speed=1.0, samples=10))[0].dcrs for n in (5, 12, 20, 28)
+    }
+    assert len(scores) == 4
