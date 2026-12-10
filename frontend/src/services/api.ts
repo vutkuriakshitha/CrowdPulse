@@ -306,6 +306,27 @@ export async function fetchHotspots() {
   return request<{ hotspots: HotspotRow[]; count: number }>("/api/v1/analytics/hotspots");
 }
 
+export type DecisionLogEntry = {
+  id: string;
+  created_at: string | null;
+  alert_id: string;
+  zone_code: string | null;
+  alert_dcrs: number;
+  alert_band: string;
+  alert_status: string;
+  action_type: string | null;
+  action_title: string | null;
+  decision: string | null;
+  operator: string | null;
+  operator_name: string | null;
+  trigger: string | null;
+};
+
+/** Saved operator decisions (accepted / dismissed / executed), newest first. */
+export async function fetchDecisionLog(limit = 50) {
+  return request<{ entries: DecisionLogEntry[]; count: number }>(`/api/v1/decisions/log?limit=${limit}`);
+}
+
 export async function fetchTrends(zone?: string) {
   const q = zone ? `?zone=${encodeURIComponent(zone)}` : "";
   return request<TrendResponse>(`/api/v1/analytics/trends${q}`);
