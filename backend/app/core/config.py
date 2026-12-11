@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     demo_max_frames: int = 90
     yolo_model_name: str = "yolov8n.pt"
     yolo_imgsz: int = 640
+    yolo_imgsz_auto: bool = True        # use the frame's own size (640..yolo_imgsz_max)
+    yolo_imgsz_max: int = 1280
     yolo_conf: float = 0.22
     yolo_iou: float = 0.45
     # Tiled detection for wide / dense crowd shots: auto | on | off

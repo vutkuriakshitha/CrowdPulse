@@ -38,6 +38,10 @@ APP_REJECT = 0.32    # above: never the same person unless the boxes overlap hea
 APP_SAME_AFTER_EXIT = 0.12  # stricter re-ID for someone who walked out of the frame
 GALLERY = 20         # recent signatures kept per person (handles turning, partial occlusion)
 W_MOTION, W_IOU, W_APP = 0.35, 0.2, 0.45  # matching cost weights
+# A person gets an ID only once the detector has been fairly sure of them at least once.
+# Boxes that hover at the detection threshold for their whole life (a white bollard, a
+# blob on the grass in the street clip, max 0.27) never become people.
+CONFIRM_CONF = 0.3
 
 
 @dataclass
@@ -57,6 +61,7 @@ class Track:
     gallery: list = field(default_factory=list, repr=False)  # recent clean signatures
     last_frame: int = field(default=0, repr=False)  # sample index when last matched
     key: int = field(default=0, repr=False)  # internal key; track_id is the shown label
+    max_conf: float = field(default=0.0, repr=False)  # best detector confidence so far
 
 
 def _centroid(bbox: list[float]) -> tuple[float, float]:
@@ -76,6 +81,22 @@ def _iou(a: list[float], b: list[float]) -> float:
     area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
     area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
     return inter / (area_a + area_b - inter + 1e-9)
+
+
+def _is_part_of(small: list[float], big: list[float]) -> bool:
+    """``small`` covers only part of the same person as ``big``: it is much shorter and lies
+    almost entirely inside ``big``. (Someone standing behind another person sticks out of the
+    front person's box and is wider apart, so they are not caught by this.)"""
+    sh, bh = small[3] - small[1], big[3] - big[1]
+    sw = small[2] - small[0]
+    if sh <= 0 or sw <= 0 or sh > 0.7 * bh:
+        return False
+    ix = max(0.0, min(small[2], big[2]) - max(small[0], big[0]))
+    iy = max(0.0, min(small[3], big[3]) - max(small[1], big[1]))
+    return ix * iy >= PART_INSIDE * sw * sh
+
+
+PART_INSIDE = 0.6
 
 
 def _foot_point(bbox: list[float]) -> tuple[float, float]:
@@ -166,7 +187,13 @@ class CentroidTracker:
                     if dist > gate and iou < self.iou_threshold:
                         continue  # physically implausible pairing
                     app = self._app_dist(tr, det_feat[di])
-                    if app is not None:
+                    # only a piece of them is visible (e.g. head above a sign): colours of a
+                    # part never match the whole-body signature, so don't judge by clothes
+                    part = tr.confirmed and tr.time_since_update <= 2 and (
+                        _is_part_of(db, pred) or _is_part_of(db, tr.bbox))
+                    if app is not None and part:
+                        app_cost = min(app / APP_SAME, 2.0)
+                    elif app is not None:
                         if app > APP_REJECT and iou < 0.5:
                             continue  # clearly someone else (e.g. two people crossing)
                         # after a long gap motion says little: insist on matching clothes
@@ -193,11 +220,17 @@ class CentroidTracker:
                 matched_t.add(tid)
                 matched_d.add(c)
 
-        # unmatched detections start tentative tracks
+        # unmatched detections start tentative tracks - unless the box is just a piece of
+        # someone already tracked (e.g. a head showing above a sign while the whole body is
+        # also detected): a much smaller box lying mostly inside a tracked person's box
+        live_boxes = [self.tracks[t].bbox for t in matched_t if self.tracks[t].confirmed]
         for di, box in enumerate(det_boxes):
-            if di not in matched_d:
-                tid = self._start_track(box, det_conf[di], None if crowded[di] else det_feat[di])
-                matched_t.add(tid)
+            if di in matched_d:
+                continue
+            if any(_is_part_of(box, other) for other in live_boxes):
+                continue
+            tid = self._start_track(box, det_conf[di], None if crowded[di] else det_feat[di])
+            matched_t.add(tid)
 
         # age out tracks that were not matched this frame
         for tid in list(self.tracks.keys()):
@@ -272,12 +305,14 @@ class CentroidTracker:
         )
         tr.bbox = box
         tr.confidence = conf
+        tr.max_conf = max(tr.max_conf, conf)
         tr.centroid = new_c
         tr.hits += 1
         tr.age += 1
         tr.time_since_update = 0
         tr.last_frame = self._frame
-        if tr.hits >= self.min_hits and (not tr.confirmed or tr.track_id <= 0):
+        if tr.hits >= self.min_hits and (not tr.confirmed or tr.track_id <= 0) \
+                and tr.max_conf >= CONFIRM_CONF:
             self._confirm(tr)
 
     def _confirm(self, tr: Track) -> None:
@@ -336,8 +371,19 @@ class CentroidTracker:
         steps = max(1, tr.time_since_update)
         px = (x1 + x2) / 2.0 + tr.velocity[0] * steps
         py = (y1 + y2) / 2.0 + tr.velocity[1] * steps
-        at_edge = x1 <= margin or y1 <= margin or x2 >= fw - margin or y2 >= fh - margin
-        return at_edge or not (0 <= px < fw and 0 <= py < fh)
+        if not (0 <= px < fw and 0 <= py < fh):
+            return True
+        # touching an edge only means "walked out" if they weren't on their way *in*:
+        # someone half in view at the edge and stepping into the picture keeps their ID
+        vx, vy = tr.velocity
+        eps = 0.5
+        for touching, inward in (
+            (x1 <= margin, vx > eps), (x2 >= fw - margin, vx < -eps),
+            (y1 <= margin, vy > eps), (y2 >= fh - margin, vy < -eps),
+        ):
+            if touching and not inward:
+                return True
+        return False
 
     def _app_dist(self, tr: Track, feat) -> float | None:
         if feat is None or not tr.gallery:
@@ -361,7 +407,8 @@ class CentroidTracker:
     def _start_track(self, box: list[float], conf: float, feat=None) -> int:
         key = self._next_key
         self._next_key += 1
-        tr = Track(0, box, conf, _centroid(box), _born_frame=self._frame, key=key, last_frame=self._frame)
+        tr = Track(0, box, conf, _centroid(box), _born_frame=self._frame, key=key, last_frame=self._frame,
+                   max_conf=conf)
         self._learn(tr, feat)
         self.tracks[key] = tr
         # During the first `min_hits` frames there is no history to confirm against, so

@@ -158,13 +158,24 @@ class YoloPersonDetector(PersonDetector):
             )
         return self._detect_once(frame)
 
+    def _imgsz_for(self, frame: np.ndarray) -> int:
+        """Run the model at the frame's own size (up to yolo_imgsz_max) instead of shrinking
+        a 1280 px frame to 640: far-away people stay big enough to detect. On MOT17-02
+        (official labels) this found 70 of the labelled people vs 42 at 640, at a similar
+        speed to 640 + tiles, with fewer false boxes than tiling."""
+        if not settings.yolo_imgsz_auto:
+            return self.imgsz
+        side = max(frame.shape[:2])
+        side = int(-(-side // 32) * 32)
+        return int(min(max(self.imgsz, side), settings.yolo_imgsz_max))
+
     def _detect_once(self, frame: np.ndarray) -> list[Detection]:
         results = self.model.predict(
             frame,
             conf=self.conf,
             iou=self.iou,
             classes=[0],  # person only
-            imgsz=self.imgsz,
+            imgsz=self._imgsz_for(frame),
             max_det=200,
             verbose=False,
         )

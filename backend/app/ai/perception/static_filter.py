@@ -12,6 +12,16 @@ Rule (all must hold for a cluster of detections to be dropped):
 A shorter stretch (half of ``min_span``, at least 4 hits) is enough when the mean confidence
 is below ``weak_mean_conf`` (0.45): e.g. a small signboard on a post in the OpenCV street clip.
 
+Liveness check (when pixel patches are supplied): a pole or sign is *frozen* - the pixels inside
+its box hardly change between sampled frames. A person standing still in a crowd still sways,
+turns their head and moves their arms. So a pinned cluster is only dropped when the median change
+of its (contrast-normalised) box patch between consecutive hits is below ``live_diff``.
+A cluster is also frozen when two or more pairs change by less than ``FROZEN_PAIR`` (0.03):
+a sign someone walks in front of. Measured: the blue signboard in the OpenCV street clip has
+pairs at 0.012 and 0.026; no standing person in MOT17-02 went below 0.034 (median >= 0.06).
+Without this check, half-hidden people standing in a dense crowd (mediocre confidence, same
+position) were deleted - about 3-4 real people per frame on MOT17-02.
+
 The filter needs the whole clip, so it runs on the full list of per-frame detections.
 """
 
@@ -19,7 +29,48 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import cv2
+import numpy as np
+
 from app.ai.perception.detector import Detection
+
+PATCH_SIZE = (12, 24)  # (w, h) of the grey thumbnail used by the liveness check
+
+
+def box_patch(gray: np.ndarray, bbox: list[float]) -> np.ndarray | None:
+    """Small contrast-normalised grey thumbnail of a box (None if the box is degenerate)."""
+    h_img, w_img = gray.shape[:2]
+    x1, y1, x2, y2 = (int(round(v)) for v in bbox)
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w_img, x2), min(h_img, y2)
+    if x2 - x1 < 4 or y2 - y1 < 4:
+        return None
+    p = cv2.resize(gray[y1:y2, x1:x2], PATCH_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)
+    return (p - p.mean()) / (p.std() + 8.0)
+
+
+def frame_patches(frame: np.ndarray, dets: list[Detection]) -> list[np.ndarray | None]:
+    gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    return [box_patch(gray, d.bbox) for d in dets]
+
+
+def _frozen(members: list[tuple[int, int]], patches) -> bool:
+    """True when the box contents barely change between consecutive hits (a fixed object)."""
+    diffs = []
+    for (f1, d1), (f2, d2) in zip(members, members[1:]):
+        a, b = patches[f1][d1], patches[f2][d2]
+        if a is not None and b is not None:
+            diffs.append(float(np.abs(a - b).mean()))
+    if not diffs:
+        return True
+    if float(np.median(diffs)) < LIVE_DIFF:
+        return True
+    # A sign that someone walks in front of is frozen only part of the time; two (almost)
+    # pixel-identical pairs already give it away - a living person never repeats that exactly.
+    return sum(1 for d in diffs if d < FROZEN_PAIR) >= 2
+
+
+LIVE_DIFF = 0.05
+FROZEN_PAIR = 0.03
 
 
 @dataclass
@@ -55,8 +106,13 @@ def suppress_static_detections(
     weak_mean_conf: float = 0.45,
     pos_tol_ratio: float = 0.06,
     size_tol_ratio: float = 0.15,
+    patches: list[list[np.ndarray | None]] | None = None,
 ) -> tuple[list[list[Detection]], int]:
-    """Return (filtered detections per frame, number of detections removed)."""
+    """Return (filtered detections per frame, number of detections removed).
+
+    ``patches[f][i]`` (from :func:`frame_patches`) enables the liveness check for detection i of
+    sampled frame f; without it only position, size and confidence are used.
+    """
     if len(per_frame) < min_span:
         return per_frame, 0  # clip too short to tell "static" from "paused"
 
@@ -104,6 +160,8 @@ def suppress_static_detections(
         # weak "person" (a real person standing that still is detected far more confidently)
         short_and_weak = span >= max(4, min_span // 2) and len(frames) >= 4 and mean_conf < weak_mean_conf
         if long_and_unsure or short_and_weak:
+            if patches is not None and not _frozen(c.members, patches):
+                continue  # pinned but alive: a person standing still, keep them
             drop.update(c.members)
 
     if not drop:

@@ -17,7 +17,7 @@ import numpy as np
 from app.ai.perception import progress
 from app.ai.perception.analytics import PERSON_HEIGHT_M, TrackSample, compute_zone_analytics, running_share
 from app.ai.perception.detector import PersonDetector, get_person_detector, should_tile
-from app.ai.perception.static_filter import suppress_static_detections
+from app.ai.perception.static_filter import frame_patches, suppress_static_detections
 from app.ai.perception.density_counter import get_density_counter, heatmap_overlay, resize_density
 from app.core.config import settings
 from app.ai.perception.tracker import CentroidTracker, Track
@@ -534,8 +534,13 @@ def choose_tiling(det: PersonDetector, probes: list[np.ndarray]) -> bool | None:
     return use
 
 
-def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int) -> list[list]:
-    """Detect on exactly the frames the main loop will sample (needed for whole-clip filtering)."""
+def _precompute_detections(
+    path: Path, det: PersonDetector, stride: int, max_frames: int, patches: list | None = None
+) -> list[list]:
+    """Detect on exactly the frames the main loop will sample (needed for whole-clip filtering).
+
+    If ``patches`` is a list, a grey thumbnail per detection is appended to it (liveness check).
+    """
     cap = cv2.VideoCapture(str(path))
     out: list[list] = []
     idx = 0
@@ -550,7 +555,11 @@ def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_fra
             if frame is None or not isinstance(frame, np.ndarray):
                 idx += 1
                 continue
-            out.append(det.detect(_maybe_downscale(frame)))
+            small = _maybe_downscale(frame)
+            dets = det.detect(small)
+            out.append(dets)
+            if patches is not None:
+                patches.append(frame_patches(small, dets))
             progress.step(len(out))
             idx += 1
     finally:
@@ -694,9 +703,10 @@ def _process_video_file(
     pre_dets: list[list] | None = None
     if use_static_filter and not use_density:
         progress.stage("detecting people", max_frames if total <= 0 else min(max_frames, -(-total // stride)))
-        pre_dets = _precompute_detections(path, det, stride, max_frames)
+        pre_patches: list = []
+        pre_dets = _precompute_detections(path, det, stride, max_frames, pre_patches)
         pre_dets, n_static = suppress_static_detections(
-            pre_dets, max_mean_conf=settings.static_filter_max_conf
+            pre_dets, max_mean_conf=settings.static_filter_max_conf, patches=pre_patches
         )
         if n_static:
             logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)

@@ -424,6 +424,7 @@ export function VideoUploadPanel({
                 [
                   ["real_world_crowd.mp4", "Street CCTV, 3 to 8 people"],
                   ["calm_corridor.mp4", "Quiet corridor, 0 to 2 people"],
+                  ["crowded_square.mp4", "Crowded square, about 20 people"],
                 ] as const
               ).map(([fname, label]) => (
                 <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm border border-line">
