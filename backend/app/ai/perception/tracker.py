@@ -10,18 +10,32 @@ What it does (vs. a naive nearest-centroid matcher):
   * track confirmation: a new box must be seen in `min_hits` frames before it is
     reported, which removes one-frame false positives (poles, shadows, flicker)
   * lost tracks survive `max_lost` frames, so a briefly occluded person keeps their ID
+  * appearance (clothing colour, see appearance.py) is part of the match, so two people who
+    cross or overlap keep their own IDs, and a person who reappears after an occlusion is
+    re-identified instead of getting a new number
+  * IDs are handed out only when a track is confirmed, so the labels run 1, 2, 3 ... with no
+    gaps and the highest label equals the number of distinct people seen
 
 Public API is unchanged: ``CentroidTracker.update(detections) -> list[Track]``.
 """
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from app.ai.perception.appearance import appearance_distance, appearance_feature
 from app.ai.perception.detector import Detection
+
+# appearance distance (0..1): same person frame-to-frame is ~0.06 (95th pct 0.18) on the
+# OpenCV street clip; two different people are 0.47 (5th pct 0.25)
+APP_SAME = 0.22      # at or below: looks like the same person
+APP_REJECT = 0.32    # above: never the same person unless the boxes overlap heavily
+GALLERY = 20         # recent signatures kept per person (handles turning, partial occlusion)
+W_MOTION, W_IOU, W_APP = 0.35, 0.2, 0.45  # matching cost weights
 
 
 @dataclass
@@ -37,6 +51,10 @@ class Track:
     velocity: tuple[float, float] = (0.0, 0.0)
     confirmed: bool = False
     _born_frame: int = field(default=0, repr=False)
+    feature: object = field(default=None, repr=False)  # np.ndarray appearance signature
+    gallery: list = field(default_factory=list, repr=False)  # recent clean signatures
+    last_frame: int = field(default=0, repr=False)  # sample index when last matched
+    key: int = field(default=0, repr=False)  # internal key; track_id is the shown label
 
 
 def _centroid(bbox: list[float]) -> tuple[float, float]:
@@ -78,6 +96,8 @@ class CentroidTracker:
         min_hits: int = 2,
         gate_height_ratio: float = 0.9,
         velocity_smoothing: float = 0.6,
+        reid_window: int = 40,
+        sample_dt: float | None = None,
     ):
         # max_lost: processed frames a track may go unseen before deletion
         self.max_lost = max_lost
@@ -88,7 +108,14 @@ class CentroidTracker:
         self.min_hits = max(1, min_hits)
         self.gate_height_ratio = gate_height_ratio
         self.velocity_smoothing = velocity_smoothing
-        self._next_id = 1
+        # samples a lost person is remembered for re-identification after their track ends
+        self.reid_window = reid_window
+        # seconds between samples (to bound how far a person can walk while unseen)
+        self.sample_dt = sample_dt
+        self._lost_people: list[Track] = []
+        self._free_labels: list[int] = []
+        self._next_id = 1      # next label handed out on confirmation (1, 2, 3 ... no gaps)
+        self._next_key = 1     # internal key for tentative + confirmed tracks
         self._frame = 0
         self.tracks: dict[int, Track] = {}
 
@@ -103,10 +130,18 @@ class CentroidTracker:
         # the longer a track has been lost, the wider we search for it
         return base * (1.0 + 0.35 * tr.time_since_update)
 
-    def update(self, detections: list[Detection]) -> list[Track]:
+    def update(self, detections: list[Detection], frame=None) -> list[Track]:
+        """Match this sample's detections to tracks. Pass the (BGR) frame the boxes came
+        from to use appearance; without it matching is motion-only, as before."""
         self._frame += 1
         det_boxes = [list(map(float, d.bbox)) for d in detections]
         det_conf = [float(d.confidence) for d in detections]
+        det_feat = [appearance_feature(frame, b) for b in det_boxes] if frame is not None else [None] * len(det_boxes)
+        # boxes overlapping another box show two people mixed; don't learn their colours
+        crowded = [
+            any(j != i and _iou(det_boxes[i], det_boxes[j]) > 0.15 for j in range(len(det_boxes)))
+            for i in range(len(det_boxes))
+        ]
         track_ids = list(self.tracks.keys())
 
         matched_t: set[int] = set()
@@ -126,13 +161,27 @@ class CentroidTracker:
                     iou = max(_iou(pred, db), _iou(tr.bbox, db))
                     if dist > gate and iou < self.iou_threshold:
                         continue  # physically implausible pairing
-                    # lower is better: mix of distance (0..1 of gate) and overlap
-                    cost[ti, di] = 0.6 * min(dist / gate, 1.5) + 0.4 * (1.0 - iou)
+                    app = self._app_dist(tr, det_feat[di])
+                    if app is not None:
+                        if app > APP_REJECT and iou < 0.5:
+                            continue  # clearly someone else (e.g. two people crossing)
+                        # after a long gap motion says little: insist on matching clothes
+                        if tr.time_since_update >= 3 and app > APP_SAME:
+                            continue
+                        app_cost = min(app / APP_SAME, 2.0)
+                    else:
+                        app_cost = 0.8  # unknown: neutral
+                    # lower is better: distance (0..1 of gate), overlap and appearance
+                    cost[ti, di] = W_MOTION * min(dist / gate, 1.5) + W_IOU * (1.0 - iou) + W_APP * app_cost
             rows, cols = linear_sum_assignment(cost)
             for r, c in zip(rows, cols):
                 if cost[r, c] >= big:
                     continue
                 tid = track_ids[r]
+                if tid not in self.tracks:  # merged into an earlier person this sample
+                    continue
+                if not crowded[c]:
+                    self._learn(self.tracks[tid], det_feat[c])
                 self._apply(self.tracks[tid], det_boxes[c], det_conf[c])
                 matched_t.add(tid)
                 matched_d.add(c)
@@ -140,7 +189,7 @@ class CentroidTracker:
         # unmatched detections start tentative tracks
         for di, box in enumerate(det_boxes):
             if di not in matched_d:
-                tid = self._start_track(box, det_conf[di])
+                tid = self._start_track(box, det_conf[di], None if crowded[di] else det_feat[di])
                 matched_t.add(tid)
 
         # age out tracks that were not matched this frame
@@ -151,8 +200,20 @@ class CentroidTracker:
             tr.time_since_update += 1
             tr.age += 1
             # tentative tracks that miss a frame were noise -> drop immediately
-            if not tr.confirmed or tr.time_since_update > self.max_lost:
+            tentative_grace = 0 if self.min_hits <= 2 else 1
+            if (not tr.confirmed and tr.time_since_update > tentative_grace) \
+                    or (tr.confirmed and tr.hits < self.min_hits) \
+                    or tr.time_since_update > self.max_lost:
                 del self.tracks[tid]
+                if tr.confirmed and tr.hits < self.min_hits:
+                    # accepted unseen in the first samples, never seen again: it was noise,
+                    # so its label goes back for the next real person (no gaps in labels)
+                    heapq.heappush(self._free_labels, tr.track_id)
+                elif tr.confirmed:
+                    self._lost_people.append(tr)
+        self._lost_people = [
+            t for t in self._lost_people if self._frame - t.last_frame <= self.reid_window
+        ]
 
         return [t for t in self.tracks.values() if t.time_since_update == 0 and t.confirmed]
 
@@ -212,18 +273,88 @@ class CentroidTracker:
         tr.hits += 1
         tr.age += 1
         tr.time_since_update = 0
-        if tr.hits >= self.min_hits:
-            tr.confirmed = True
+        tr.last_frame = self._frame
+        if tr.hits >= self.min_hits and not tr.confirmed:
+            self._confirm(tr)
 
-    def _start_track(self, box: list[float], conf: float) -> int:
-        tid = self._next_id
+    def _confirm(self, tr: Track) -> None:
+        tr.confirmed = True
+        old = self._reidentify(tr)
+        if old is not None:
+            # same person seen before (lost in a crossing or behind something): keep their label
+            tr.track_id = old.track_id
+            tr.gallery = (old.gallery + tr.gallery)[-GALLERY:]
+            return
+        if self._free_labels:
+            tr.track_id = heapq.heappop(self._free_labels)
+            return
+        tr.track_id = self._next_id
         self._next_id += 1
-        tr = Track(tid, box, conf, _centroid(box), _born_frame=self._frame)
+
+    def _reidentify(self, tr: Track) -> Track | None:
+        """Find a confirmed person who disappeared before ``tr`` appeared and who looks the
+        same, and could have walked from where they vanished to where ``tr`` is."""
+        if not tr.gallery:
+            return None
+        h = max(1.0, tr.bbox[3] - tr.bbox[1])
+        candidates = [t for t in self._lost_people]
+        candidates += [
+            t for t in self.tracks.values()
+            if t is not tr and t.confirmed and t.time_since_update > 0 and t.last_frame < tr._born_frame
+        ]
+        best, best_d = None, APP_SAME
+        for old in candidates:
+            if not old.gallery or old.last_frame >= tr._born_frame:
+                continue
+            gap = max(1, tr._born_frame - old.last_frame)
+            # walking at up to ~1.5 body heights per second (about 2.5 m/s), plus slack
+            per_sample = 1.5 * h * self.sample_dt if self.sample_dt else 0.6 * h
+            reach = per_sample * gap + 1.0 * h
+            dx = tr.centroid[0] - old.centroid[0]
+            dy = tr.centroid[1] - old.centroid[1]
+            if (dx * dx + dy * dy) ** 0.5 > reach:
+                continue
+            d = min(appearance_distance(a, b) for a in tr.gallery for b in old.gallery[-GALLERY:])
+            if d <= best_d:
+                best, best_d = old, d
+        if best is None:
+            return None
+        if best in self._lost_people:
+            self._lost_people.remove(best)
+        else:
+            self.tracks.pop(best.key, None)
+        return best
+
+    def _app_dist(self, tr: Track, feat) -> float | None:
+        if feat is None or not tr.gallery:
+            return None
+        return min(appearance_distance(g, feat) for g in tr.gallery)
+
+    @staticmethod
+    def _learn(tr: Track, feat) -> None:
+        if feat is None:
+            return
+        tr.gallery.append(feat)
+        if len(tr.gallery) > GALLERY:
+            del tr.gallery[0]
+        tr.feature = feat
+
+    @property
+    def total_people(self) -> int:
+        """Distinct confirmed people seen so far (= the highest label shown)."""
+        return self._next_id - 1 - len(self._free_labels)
+
+    def _start_track(self, box: list[float], conf: float, feat=None) -> int:
+        key = self._next_key
+        self._next_key += 1
+        tr = Track(0, box, conf, _centroid(box), _born_frame=self._frame, key=key, last_frame=self._frame)
+        self._learn(tr, feat)
+        self.tracks[key] = tr
         # During the first `min_hits` frames there is no history to confirm against, so
         # accept detections immediately (otherwise frame 1 would always report 0 people).
-        tr.confirmed = self.min_hits <= 1 or self._frame <= self.min_hits
-        self.tracks[tid] = tr
-        return tid
+        if self.min_hits <= 1 or self._frame <= self.min_hits:
+            self._confirm(tr)
+        return key
 
     @staticmethod
     def foot_points(tracks: list[Track]) -> list[tuple[int, tuple[float, float], float]]:

@@ -540,8 +540,16 @@ def process_video_file(
     # several metres between samples, so the tracker cannot demand two matched sightings
     # before counting someone (that is what made counts jump 1,2,3 -> 6 and miss people).
     sample_gap = stride / fps if fps > 0 else 0.0
+    # remember people who vanish (behind a pillar, in a huddle) for ~10 s so they get their
+    # old ID back when they reappear instead of a new number
+    reid_window = max(10, int(round(10.0 / sample_gap))) if sample_gap > 0 else 40
     if sample_gap > 0.6:
-        tracker = CentroidTracker(min_hits=1, max_lost=2)
+        tracker = CentroidTracker(min_hits=1, max_lost=2, reid_window=reid_window, sample_dt=sample_gap)
+    else:
+        # a real person is seen for at least ~0.5 s; with dense sampling a 2-sample blip
+        # (a duplicate box during an overlap) would otherwise become an extra person
+        min_hits = max(2, min(5, int(round(0.5 / sample_gap)))) if sample_gap > 0 else 2
+        tracker = CentroidTracker(min_hits=min_hits, reid_window=reid_window, sample_dt=sample_gap or None)
     width, height = src_w, src_h
     if max(src_w, src_h) > MAX_DETECT_SIDE:
         scale = MAX_DETECT_SIDE / float(max(src_w, src_h))
@@ -700,7 +708,7 @@ def process_video_file(
             detections = pre_dets[processed]
         else:
             detections = det.detect(frame)
-        active = tracker.update(detections)
+        active = tracker.update(detections, frame=frame)
         for t in active:
             seen_tracks.add(t.track_id)
         # people in view = matched now + confirmed people missed for one sample (occlusion)

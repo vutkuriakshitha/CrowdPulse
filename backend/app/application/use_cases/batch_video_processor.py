@@ -131,7 +131,7 @@ def process_tagged_video_sync(
                 continue
 
             detections = detector.detect(frame)
-            active = tracker.update(detections)
+            active = tracker.update(detections, frame=frame)
 
             # ALL detections in this video are assigned directly to its tagged zone.
             # Count people in view = seen now + confirmed people missed for one sample.
