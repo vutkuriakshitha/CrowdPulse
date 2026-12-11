@@ -28,7 +28,7 @@ def test_two_people_crossing_keep_their_ids():
         tr.update([da, db], frame=frame)
         if xa == xb:
             continue  # the moment they overlap exactly; x cannot tell them apart
-        by_x = {round(t.bbox[0]): t.track_id for t in tr.tracks.values() if t.confirmed and t.time_since_update == 0}
+        by_x = {round(t.bbox[0]): t.track_id for t in tr.tracks.values() if t.track_id > 0 and t.time_since_update == 0}
         if xa in by_x:
             ids_a.append(by_x[xa])
         if xb in by_x:
@@ -46,7 +46,8 @@ def test_person_hidden_for_a_while_gets_the_same_id_back():
         x = 60 + 15 * k
         dets = [] if 8 <= k < 20 else [_person(frame, x, 150, RED, BLUE)]  # behind a pillar
         for t in tr.update(dets, frame=frame):
-            seen.append(t.track_id)
+            if t.track_id > 0:  # the first sample is counted before it gets a number
+                seen.append(t.track_id)
     assert set(seen) == {1}
     assert tr.total_people == 1
 
@@ -75,3 +76,72 @@ def test_noise_in_the_first_sample_does_not_inflate_the_total():
             dets.append(_person(frame, 400, 100, GREEN, GREEN))  # flicker on the first frame
         tr.update(dets, frame=frame)
     assert tr.total_people == 1
+
+
+def _walk(tr, frames, people):
+    """people: list of (x, y, top, legs) per frame (list of lists). Returns labels shown per frame."""
+    shown = []
+    for spec in people:
+        frame = np.full((H, W, 3), 200, np.uint8)
+        dets = [_person(frame, x, y, top, legs) for x, y, top, legs in spec]
+        shown.append(sorted(t.track_id for t in tr.update(dets, frame=frame) if t.track_id > 0))
+    return shown
+
+
+def test_id_is_never_given_to_a_different_person():
+    # #1 walks out on the right; later a different-looking person walks in on the left.
+    tr = CentroidTracker(sample_dt=0.3, max_lost=3, reid_window=10)
+    seq = [[(400 + 40 * k, 150, RED, GREY)] for k in range(6)]  # leaves the frame
+    seq += [[] for _ in range(3)]
+    seq += [[(20 + 20 * k, 150, BLUE, GREEN)] for k in range(6)]
+    shown = _walk(tr, None, seq)
+    assert {i for s in shown[:6] for i in s} == {1}
+    assert {i for s in shown[9:] for i in s} == {2}
+    assert tr.total_people == 2
+
+
+def test_lookalike_after_memory_expires_gets_a_new_number():
+    # same clothes, but long after #1 left and was forgotten: a new person, so #2
+    tr = CentroidTracker(sample_dt=0.3, max_lost=3, reid_window=5)
+    seq = [[(400 + 40 * k, 150, RED, GREY)] for k in range(6)]
+    seq += [[] for _ in range(20)]
+    seq += [[(500 - 20 * k, 150, RED, GREY)] for k in range(6)]
+    shown = _walk(tr, None, seq)
+    assert {i for s in shown[-5:] for i in s} == {2}
+
+
+def test_numbers_only_increase_with_many_comers_and_goers():
+    tr = CentroidTracker(sample_dt=0.3, max_lost=2, reid_window=4)
+    colours = [RED, BLUE, GREEN, (0, 200, 200), (200, 0, 200)]
+    seq = []
+    for p_i, c in enumerate(colours):  # five people, one after another, each crossing the frame
+        seq += [[(30 + 60 * k, 100 + 30 * p_i, c, GREY)] for k in range(8)]
+        seq += [[] for _ in range(6)]
+    shown = _walk(tr, None, seq)
+    first_seen = []
+    for s in shown:
+        for i in s:
+            if i not in first_seen:
+                first_seen.append(i)
+    assert first_seen == [1, 2, 3, 4, 5]
+
+
+def test_newcomer_at_the_exit_edge_is_not_given_the_leavers_id():
+    # #1 (red top, grey trousers) walks out on the right. Two samples later a different
+    # person (blue top, green trousers) walks in at the same edge: new number, #2.
+    tr = CentroidTracker(sample_dt=0.3, max_lost=3, reid_window=30)
+    seq = [[(450 + 40 * k, 150, RED, GREY)] for k in range(5)]  # last box touches the edge
+    seq += [[], []]
+    seq += [[(600 - 30 * k, 150, BLUE, GREEN)] for k in range(6)]
+    shown = _walk(tr, None, seq)
+    assert {i for s in shown[:5] for i in s} == {1}
+    assert {i for s in shown[8:] for i in s} == {2}
+
+
+def test_person_stepping_back_in_at_the_edge_keeps_their_id():
+    tr = CentroidTracker(sample_dt=0.3, max_lost=3, reid_window=30)
+    seq = [[(450 + 40 * k, 150, RED, GREY)] for k in range(5)]
+    seq += [[], []]
+    seq += [[(600 - 30 * k, 150, RED, GREY)] for k in range(6)]  # same person turns back
+    shown = _walk(tr, None, seq)
+    assert {i for s in shown for i in s} == {1}

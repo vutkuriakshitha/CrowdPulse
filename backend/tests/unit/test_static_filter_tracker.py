@@ -39,7 +39,7 @@ def test_one_frame_false_positive_never_reported_by_tracker():
         dets = [_box(100 + 30 * k, 200, 60, 140, 0.9)]
         if k == 6:
             dets.append(_box(500, 100, 40, 100, 0.45))  # flicker
-        seen |= {t.track_id for t in tr.update(dets)}
+        seen |= {t.track_id for t in tr.update(dets) if t.track_id > 0}  # <= 0: not numbered yet
     assert len(seen) == 1
 
 
@@ -48,5 +48,5 @@ def test_walker_keeps_same_id_across_a_missed_frame():
     ids = set()
     for k in range(15):
         dets = [] if k in (6, 7) else [_box(60 + 45 * k, 220, 60, 140, 0.9)]
-        ids |= {t.track_id for t in tr.update(dets)}
+        ids |= {t.track_id for t in tr.update(dets) if t.track_id > 0}
     assert len(ids) == 1

@@ -14,14 +14,15 @@ What it does (vs. a naive nearest-centroid matcher):
     cross or overlap keep their own IDs, and a person who reappears after an occlusion is
     re-identified instead of getting a new number
   * IDs are handed out only when a track is confirmed, so the labels run 1, 2, 3 ... with no
-    gaps and the highest label equals the number of distinct people seen
+    gaps and the highest label equals the number of distinct people seen. A number is never
+    given to a different person: when #1 leaves, the next newcomer gets the next unused
+    number. Only the same person coming back (re-identified) gets their old number again.
 
 Public API is unchanged: ``CentroidTracker.update(detections) -> list[Track]``.
 """
 
 from __future__ import annotations
 
-import heapq
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -34,6 +35,7 @@ from app.ai.perception.detector import Detection
 # OpenCV street clip; two different people are 0.47 (5th pct 0.25)
 APP_SAME = 0.22      # at or below: looks like the same person
 APP_REJECT = 0.32    # above: never the same person unless the boxes overlap heavily
+APP_SAME_AFTER_EXIT = 0.12  # stricter re-ID for someone who walked out of the frame
 GALLERY = 20         # recent signatures kept per person (handles turning, partial occlusion)
 W_MOTION, W_IOU, W_APP = 0.35, 0.2, 0.45  # matching cost weights
 
@@ -113,7 +115,7 @@ class CentroidTracker:
         # seconds between samples (to bound how far a person can walk while unseen)
         self.sample_dt = sample_dt
         self._lost_people: list[Track] = []
-        self._free_labels: list[int] = []
+        self._frame_size: tuple[int, int] | None = None
         self._next_id = 1      # next label handed out on confirmation (1, 2, 3 ... no gaps)
         self._next_key = 1     # internal key for tentative + confirmed tracks
         self._frame = 0
@@ -134,6 +136,8 @@ class CentroidTracker:
         """Match this sample's detections to tracks. Pass the (BGR) frame the boxes came
         from to use appearance; without it matching is motion-only, as before."""
         self._frame += 1
+        if frame is not None and getattr(frame, "ndim", 0) >= 2:
+            self._frame_size = (frame.shape[1], frame.shape[0])
         det_boxes = [list(map(float, d.bbox)) for d in detections]
         det_conf = [float(d.confidence) for d in detections]
         det_feat = [appearance_feature(frame, b) for b in det_boxes] if frame is not None else [None] * len(det_boxes)
@@ -167,6 +171,9 @@ class CentroidTracker:
                             continue  # clearly someone else (e.g. two people crossing)
                         # after a long gap motion says little: insist on matching clothes
                         if tr.time_since_update >= 3 and app > APP_SAME:
+                            continue
+                        # walked out of the picture: only the very same look may come back as them
+                        if tr.time_since_update >= 1 and app > APP_SAME_AFTER_EXIT and self._left_frame(tr):
                             continue
                         app_cost = min(app / APP_SAME, 2.0)
                     else:
@@ -202,14 +209,10 @@ class CentroidTracker:
             # tentative tracks that miss a frame were noise -> drop immediately
             tentative_grace = 0 if self.min_hits <= 2 else 1
             if (not tr.confirmed and tr.time_since_update > tentative_grace) \
-                    or (tr.confirmed and tr.hits < self.min_hits) \
+                    or (tr.confirmed and tr.track_id < 0 and tr.time_since_update > tentative_grace) \
                     or tr.time_since_update > self.max_lost:
                 del self.tracks[tid]
-                if tr.confirmed and tr.hits < self.min_hits:
-                    # accepted unseen in the first samples, never seen again: it was noise,
-                    # so its label goes back for the next real person (no gaps in labels)
-                    heapq.heappush(self._free_labels, tr.track_id)
-                elif tr.confirmed:
+                if tr.confirmed and tr.track_id > 0:
                     self._lost_people.append(tr)
         self._lost_people = [
             t for t in self._lost_people if self._frame - t.last_frame <= self.reid_window
@@ -274,7 +277,7 @@ class CentroidTracker:
         tr.age += 1
         tr.time_since_update = 0
         tr.last_frame = self._frame
-        if tr.hits >= self.min_hits and not tr.confirmed:
+        if tr.hits >= self.min_hits and (not tr.confirmed or tr.track_id <= 0):
             self._confirm(tr)
 
     def _confirm(self, tr: Track) -> None:
@@ -284,9 +287,6 @@ class CentroidTracker:
             # same person seen before (lost in a crossing or behind something): keep their label
             tr.track_id = old.track_id
             tr.gallery = (old.gallery + tr.gallery)[-GALLERY:]
-            return
-        if self._free_labels:
-            tr.track_id = heapq.heappop(self._free_labels)
             return
         tr.track_id = self._next_id
         self._next_id += 1
@@ -300,12 +300,14 @@ class CentroidTracker:
         candidates = [t for t in self._lost_people]
         candidates += [
             t for t in self.tracks.values()
-            if t is not tr and t.confirmed and t.time_since_update > 0 and t.last_frame < tr._born_frame
+            if t is not tr and t.confirmed and t.track_id > 0 and t.time_since_update > 0 and t.last_frame < tr._born_frame
         ]
         best, best_d = None, APP_SAME
         for old in candidates:
             if not old.gallery or old.last_frame >= tr._born_frame:
                 continue
+            # someone who walked out of the picture is a newcomer unless they look *very* alike
+            limit = APP_SAME_AFTER_EXIT if self._left_frame(old) else best_d
             gap = max(1, tr._born_frame - old.last_frame)
             # walking at up to ~1.5 body heights per second (about 2.5 m/s), plus slack
             per_sample = 1.5 * h * self.sample_dt if self.sample_dt else 0.6 * h
@@ -315,7 +317,7 @@ class CentroidTracker:
             if (dx * dx + dy * dy) ** 0.5 > reach:
                 continue
             d = min(appearance_distance(a, b) for a in tr.gallery for b in old.gallery[-GALLERY:])
-            if d <= best_d:
+            if d <= min(best_d, limit):
                 best, best_d = old, d
         if best is None:
             return None
@@ -324,6 +326,18 @@ class CentroidTracker:
         else:
             self.tracks.pop(best.key, None)
         return best
+
+    def _left_frame(self, tr: Track) -> bool:
+        if self._frame_size is None:
+            return False
+        fw, fh = self._frame_size
+        x1, y1, x2, y2 = tr.bbox
+        margin = 0.03 * max(fw, fh)
+        steps = max(1, tr.time_since_update)
+        px = (x1 + x2) / 2.0 + tr.velocity[0] * steps
+        py = (y1 + y2) / 2.0 + tr.velocity[1] * steps
+        at_edge = x1 <= margin or y1 <= margin or x2 >= fw - margin or y2 >= fh - margin
+        return at_edge or not (0 <= px < fw and 0 <= py < fh)
 
     def _app_dist(self, tr: Track, feat) -> float | None:
         if feat is None or not tr.gallery:
@@ -342,7 +356,7 @@ class CentroidTracker:
     @property
     def total_people(self) -> int:
         """Distinct confirmed people seen so far (= the highest label shown)."""
-        return self._next_id - 1 - len(self._free_labels)
+        return self._next_id - 1
 
     def _start_track(self, box: list[float], conf: float, feat=None) -> int:
         key = self._next_key
@@ -352,8 +366,13 @@ class CentroidTracker:
         self.tracks[key] = tr
         # During the first `min_hits` frames there is no history to confirm against, so
         # accept detections immediately (otherwise frame 1 would always report 0 people).
-        if self.min_hits <= 1 or self._frame <= self.min_hits:
+        if self.min_hits <= 1:
             self._confirm(tr)
+        elif self._frame <= self.min_hits:
+            # first samples: count the box straight away, but give it a number only once it
+            # has been seen min_hits times. Negative id = counted, not labelled yet.
+            tr.confirmed = True
+            tr.track_id = -key
         return key
 
     @staticmethod

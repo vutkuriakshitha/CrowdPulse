@@ -95,6 +95,9 @@ def _draw_detections(
         x2, y2 = min(w - 1, x2), min(h - 1, y2)
         color = (0, 180, 80)
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 2)
+        if t.track_id <= 0:  # counted, but not seen long enough to be given a number yet
+            cv2.putText(out, f"{t.confidence:.2f}", (x1, min(h - 4, y2 + 16)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
+            continue
         label = f"#{t.track_id}"
         conf = f"{t.confidence:.2f}"
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
@@ -710,7 +713,8 @@ def process_video_file(
             detections = det.detect(frame)
         active = tracker.update(detections, frame=frame)
         for t in active:
-            seen_tracks.add(t.track_id)
+            if t.track_id > 0:
+                seen_tracks.add(t.track_id)
         # people in view = matched now + confirmed people missed for one sample (occlusion)
         present = tracker.present_tracks(max_gap=1, frame_size=(frame.shape[1], frame.shape[0]))
 
