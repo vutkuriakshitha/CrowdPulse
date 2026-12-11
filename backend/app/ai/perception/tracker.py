@@ -156,15 +156,44 @@ class CentroidTracker:
 
         return [t for t in self.tracks.values() if t.time_since_update == 0 and t.confirmed]
 
-    def present_tracks(self, max_gap: int = 1) -> list[Track]:
+    def present_tracks(
+        self, max_gap: int = 1, frame_size: tuple[int, int] | None = None
+    ) -> list[Track]:
         """Confirmed people believed to be in view: matched this sample, or missed for at
         most ``max_gap`` samples (a short occlusion or a detector miss is not the person
         leaving). Counting these instead of only this-frame matches stops the count
-        flickering 5-3-5 when the detector misses someone for one frame."""
-        return [
-            t for t in self.tracks.values()
-            if t.confirmed and t.time_since_update <= max_gap
-        ]
+        flickering 5-3-5 when the detector misses someone for one frame.
+
+        A missed track is *not* counted when
+          * a track matched this sample sits where it should be now (the tracker gave the
+            same person a new ID; counting both is how a street of 8 became 10), or
+          * its predicted position is outside the frame (the person walked out of view).
+        """
+        live = [t for t in self.tracks.values() if t.confirmed and t.time_since_update == 0]
+        out = list(live)
+        for t in self.tracks.values():
+            if not t.confirmed or t.time_since_update == 0 or t.time_since_update > max_gap:
+                continue
+            steps = t.time_since_update
+            px = t.centroid[0] + t.velocity[0] * steps
+            py = t.centroid[1] + t.velocity[1] * steps
+            h = max(1.0, t.bbox[3] - t.bbox[1])
+            w = max(1.0, t.bbox[2] - t.bbox[0])
+            if frame_size is not None:
+                fw, fh = frame_size
+                if px < 0 or py < 0 or px >= fw or py >= fh:
+                    continue
+            # a *newly started* track (1-2 sightings) sitting on the predicted spot is this
+            # person under a new ID. An established neighbour is someone else, so in a
+            # packed queue a missed person next to another is still counted.
+            dup = any(
+                abs(o.centroid[0] - px) <= max(0.6 * w, 0.25 * h) and abs(o.centroid[1] - py) <= 0.4 * h
+                for o in self.tracks.values()
+                if o is not t and o.time_since_update == 0 and o.hits <= 2
+            )
+            if not dup:
+                out.append(t)
+        return out
 
     # ------------------------------------------------------------------ internals
     def _apply(self, tr: Track, box: list[float], conf: float) -> None:

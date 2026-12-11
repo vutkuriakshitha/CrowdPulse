@@ -9,6 +9,8 @@ Rule (all must hold for a cluster of detections to be dropped):
   * >= ``min_hits`` detections within a tiny radius and with near-identical box size
   * seen across a span of >= ``min_span`` sampled frames (not just a brief pause)
   * mean confidence < ``max_mean_conf``  (confidently-detected standing people are kept)
+A shorter stretch (half of ``min_span``, at least 4 hits) is enough when the mean confidence
+is below ``weak_mean_conf`` (0.45): e.g. a small signboard on a post in the OpenCV street clip.
 
 The filter needs the whole clip, so it runs on the full list of per-frame detections.
 """
@@ -50,6 +52,7 @@ def suppress_static_detections(
     min_hits: int = 3,
     min_span: int = 10,
     max_mean_conf: float = 0.65,
+    weak_mean_conf: float = 0.45,
     pos_tol_ratio: float = 0.06,
     size_tol_ratio: float = 0.15,
 ) -> tuple[list[list[Detection]], int]:
@@ -94,11 +97,14 @@ def suppress_static_detections(
         frames = [m[0] for m in c.members]
         if len(frames) < min_hits:
             continue
-        if (max(frames) - min(frames)) < min_span:
-            continue
-        if (sum(c.confs) / len(c.confs)) >= max_mean_conf:
-            continue
-        drop.update(c.members)
+        span = max(frames) - min(frames)
+        mean_conf = sum(c.confs) / len(c.confs)
+        long_and_unsure = span >= min_span and mean_conf < max_mean_conf
+        # a signboard or post: pinned to the same pixels for a shorter stretch, but only ever a
+        # weak "person" (a real person standing that still is detected far more confidently)
+        short_and_weak = span >= max(4, min_span // 2) and len(frames) >= 4 and mean_conf < weak_mean_conf
+        if long_and_unsure or short_and_weak:
+            drop.update(c.members)
 
     if not drop:
         return per_frame, 0

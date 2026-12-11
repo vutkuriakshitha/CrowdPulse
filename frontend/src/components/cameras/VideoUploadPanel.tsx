@@ -401,7 +401,7 @@ export function VideoUploadPanel({
             <div className="flex flex-wrap gap-2">
               {(
                 [
-                  ["real_world_crowd.mp4", "Street CCTV, about 6 people"],
+                  ["real_world_crowd.mp4", "Street CCTV, 3 to 8 people"],
                   ["calm_corridor.mp4", "Quiet corridor, 0 to 2 people"],
                 ] as const
               ).map(([fname, label]) => (

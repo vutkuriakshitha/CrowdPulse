@@ -704,7 +704,7 @@ def process_video_file(
         for t in active:
             seen_tracks.add(t.track_id)
         # people in view = matched now + confirmed people missed for one sample (occlusion)
-        present = tracker.present_tracks(max_gap=1)
+        present = tracker.present_tracks(max_gap=1, frame_size=(frame.shape[1], frame.shape[0]))
 
         t_sec = idx / fps if fps > 0 else float(idx)
         frame_speeds: list[float] = []
