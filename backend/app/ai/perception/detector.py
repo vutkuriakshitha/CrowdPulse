@@ -134,6 +134,10 @@ class YoloPersonDetector(PersonDetector):
         self.imgsz = imgsz if imgsz is not None else settings.yolo_imgsz
         self.iou = iou if iou is not None else settings.yolo_iou
         self.model = YOLO(self._name)
+        self._tiling: bool | None = None  # per-clip override chosen by the pipeline probe
+
+    def set_tiling(self, on: bool | None) -> None:
+        self._tiling = on
 
     @property
     def info(self) -> EngineInfo:
@@ -141,7 +145,10 @@ class YoloPersonDetector(PersonDetector):
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
         h, w = frame.shape[:2]
-        if should_tile(settings.yolo_tiling, w, h, settings.yolo_tile_size):
+        tile = self._tiling if self._tiling is not None else should_tile(
+            settings.yolo_tiling, w, h, settings.yolo_tile_size
+        )
+        if tile:
             return tiled_detect(
                 frame,
                 self._detect_once,

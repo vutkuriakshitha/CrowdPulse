@@ -33,6 +33,14 @@ async def run_pipeline(
         raise HTTPException(status_code=500, detail=f"Pipeline failed: {exc}") from exc
 
 
+@router.get("/progress")
+async def pipeline_progress():
+    """Live progress of the analysis running now: stage, frames done / total, time left."""
+    from app.ai.perception import progress
+
+    return progress.snapshot()
+
+
 @router.get("/status")
 async def pipeline_status():
     return {

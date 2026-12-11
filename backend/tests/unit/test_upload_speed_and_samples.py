@@ -49,3 +49,21 @@ def test_bundled_sample_buttons_have_clips():
     for name in ("real_world_crowd.mp4", "calm_corridor.mp4", "synthetic_crowd.mp4"):
         clip = BUNDLED_SAMPLES_DIR / name
         assert clip.exists() and clip.stat().st_size > 1000, name
+
+
+def test_progress_reports_stage_frames_and_time_left():
+    import time as _t
+
+    from app.ai.perception import progress
+
+    progress.start("clip.mp4")
+    progress.stage("detecting people", 40)
+    for i in range(1, 11):
+        progress.step(i)
+    _t.sleep(0.05)
+    snap = progress.snapshot()
+    assert snap["active"] and snap["stage"] == "detecting people"
+    assert snap["done"] == 10 and snap["total"] == 40 and snap["percent"] == 25.0
+    assert snap["eta_s"] is not None and snap["eta_s"] > 0
+    progress.finish()
+    assert progress.snapshot() == {"active": False}

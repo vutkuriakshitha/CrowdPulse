@@ -193,6 +193,7 @@ class ProcessVideoUseCase:
                 annotated_out=annotated_out,
                 preview_out=preview_out,
                 visible_area_m2=visible_area_m2,
+                display_name=row.original_filename,
             )
             payload = result_to_dict(result)
             empty_detections = result.frames_processed == 0 or (

@@ -14,8 +14,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from app.ai.perception import progress
 from app.ai.perception.analytics import PERSON_HEIGHT_M, TrackSample, compute_zone_analytics, running_share
-from app.ai.perception.detector import PersonDetector, get_person_detector
+from app.ai.perception.detector import PersonDetector, get_person_detector, should_tile
 from app.ai.perception.static_filter import suppress_static_detections
 from app.ai.perception.density_counter import get_density_counter, heatmap_overlay, resize_density
 from app.core.config import settings
@@ -190,6 +191,8 @@ def ensure_opencv_readable(path: Path) -> Path:
     return dest
 
 
+DENSITY_CPU_MAX_FRAMES = 30  # density-map frames per clip when no GPU is available
+CROWD_PROBE_MIN = 25    # people: above this the density map is checked on all probe frames
 PROXY_MAX_SIDE = 1280  # 4K / 1080p uploads are analysed as a 720p copy
 PROXY_MAX_FPS = 15.0   # 60 fps phone clips are thinned to 15 fps before decoding
 
@@ -428,8 +431,23 @@ def count_confidence(use_density: bool, density_est: float | None, detect_est: f
     return "medium: person detection and density cross-check differ by more than 20%"
 
 
+def read_probe_frames(cap: cv2.VideoCapture, total: int) -> list[np.ndarray]:
+    """Frames at 25 %, 50 % and 75 % of the clip (downscaled like the main pass)."""
+    probes: list[np.ndarray] = []
+    for frac in (0.25, 0.5, 0.75):
+        if total > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
+        ok, f = cap.read()
+        if ok and f is not None:
+            probes.append(_maybe_downscale(f))
+        if total <= 0:
+            break
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    return probes
+
+
 def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int,
-                       det: PersonDetector | None = None):
+                       det: PersonDetector | None = None, probes: list[np.ndarray] | None = None):
     """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense
     or the detector clearly misses people that the density map sees."""
     mode = (mode or "auto").lower()
@@ -443,27 +461,22 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         return False, None
     if mode == "density":
         return True, counter
-    # auto: probe at 25%, 50%, 75% of the clip
-    estimates: list[float] = []
-    det_counts: list[float] = []
-    for frac in (0.25, 0.5, 0.75):
-        if total > 0:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
-        ok, f = cap.read()
-        if not ok or f is None:
-            continue
-        small = _maybe_downscale(f)
-        n, _ = counter.estimate(small)
-        estimates.append(n)
-        if det is not None:
-            det_counts.append(float(len(det.detect(small))))
-        if total <= 0:
-            break
-    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-    if not estimates:
+    # auto: look at 25%, 50%, 75% of the clip. Person detection is cheap (~30 ms); the
+    # density network is not (several seconds per frame on a laptop CPU), so it runs once
+    # as a cross-check, and on all three frames only when the scene looks like a crowd.
+    probes = probes if probes is not None else read_probe_frames(cap, total)
+    if not probes:
         return False, None
-    est = float(np.median(estimates))
+    det_counts: list[float] = []
+    if det is not None:
+        det_counts = [float(len(det.detect(p))) for p in probes]
     det_est = float(np.median(det_counts)) if det_counts else None
+    mid = probes[len(probes) // 2]
+    first, _ = counter.estimate(mid)
+    estimates = [first]
+    if first >= CROWD_PROBE_MIN or (det_est is not None and det_est >= CROWD_PROBE_MIN):
+        estimates += [counter.estimate(p)[0] for i, p in enumerate(probes) if p is not mid]
+    est = float(np.median(estimates))
     use, reason = decide_count_mode(est, det_est, settings.density_switch_count)
     _DENSITY_STATUS["density_est"] = f"{est:.1f}"
     if det_est is not None:
@@ -472,6 +485,34 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
     logger.info("pipeline.mode auto probe density=%s detect=%s -> %s (%s)",
                 [int(e) for e in estimates], det_counts, "DENSITY" if use else "detect", reason)
     return use, counter if use else None
+
+
+def choose_tiling(det: PersonDetector, probes: list[np.ndarray]) -> bool | None:
+    """Decide once per clip whether tiled detection is worth its cost (~7x slower).
+
+    Tiles help when people are small (far camera, big crowd). On the probe frames we compare a
+    single full-frame pass with the tiled pass: tiling is kept only if it finds clearly more
+    people. Returns None when the detector does not tile anyway.
+    """
+    if not hasattr(det, "set_tiling"):
+        return None
+    det.set_tiling(None)  # the detector is shared: start every clip from the default rule
+    if not probes:
+        return None
+    h, w = probes[0].shape[:2]
+    if not should_tile(settings.yolo_tiling, w, h, settings.yolo_tile_size):
+        return None
+    if (settings.yolo_tiling or "auto").lower() != "auto":
+        return None
+    det.set_tiling(False)
+    plain = [len(det.detect(p)) for p in probes]
+    det.set_tiling(True)
+    tiled = [len(det.detect(p)) for p in probes]
+    gain = float(np.median(tiled)) - float(np.median(plain))
+    use = gain >= max(2.0, 0.15 * float(np.median(plain)))
+    det.set_tiling(use)
+    logger.info("pipeline.tiling probe plain=%s tiled=%s -> %s", plain, tiled, "ON" if use else "off")
+    return use
 
 
 def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int) -> list[list]:
@@ -491,13 +532,23 @@ def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_fra
                 idx += 1
                 continue
             out.append(det.detect(_maybe_downscale(frame)))
+            progress.step(len(out))
             idx += 1
     finally:
         cap.release()
     return out
 
 
-def process_video_file(
+def process_video_file(path, **kwargs) -> "VideoDetectionResult":
+    """Analyse a clip (see ``_process_video_file``), reporting live progress for the UI."""
+    progress.start(kwargs.pop("display_name", None) or Path(path).name)
+    try:
+        return _process_video_file(path, **kwargs)
+    finally:
+        progress.finish()
+
+
+def _process_video_file(
     path: str | Path,
     *,
     frame_stride: int = 10,
@@ -517,6 +568,7 @@ def process_video_file(
     if path.stat().st_size <= 0:
         raise ValueError(f"Video file is empty: {path.name}")
 
+    progress.stage("preparing video")
     path = ensure_opencv_readable(path)
     path, proxy_note = make_analysis_proxy(path)
     det = detector or get_person_detector()
@@ -572,7 +624,19 @@ def process_video_file(
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
     _DENSITY_STATUS.clear()
-    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height, det)
+    progress.stage("checking the scene")
+    probes = read_probe_frames(cap, total)
+    tiling = choose_tiling(det, probes)
+    use_density, dcounter = _choose_count_mode(
+        cap, total, count_mode or settings.count_mode, width, height, det, probes=probes
+    )
+    if use_density and getattr(dcounter, "device", "cpu") == "cpu" and max_frames > DENSITY_CPU_MAX_FRAMES:
+        # the density network takes seconds per frame on a CPU: analyse fewer, evenly spread
+        # frames (a crowd's density changes over seconds, not between neighbouring frames)
+        max_frames = DENSITY_CPU_MAX_FRAMES
+        if total > max_frames:
+            stride = max(1, int(math.ceil(total / float(max_frames))))
+        logger.info("pipeline.density on CPU: %d frames, stride %d", max_frames, stride)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -617,6 +681,7 @@ def process_video_file(
     use_static_filter = settings.static_filter_enabled if static_filter is None else static_filter
     pre_dets: list[list] | None = None
     if use_static_filter and not use_density:
+        progress.stage("detecting people", max_frames if total <= 0 else min(max_frames, -(-total // stride)))
         pre_dets = _precompute_detections(path, det, stride, max_frames)
         pre_dets, n_static = suppress_static_detections(
             pre_dets, max_mean_conf=settings.static_filter_max_conf
@@ -624,6 +689,10 @@ def process_video_file(
         if n_static:
             logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)
 
+    progress.stage(
+        "tracking people" if pre_dets is not None else ("estimating crowd density" if use_density else "detecting people"),
+        max_frames if total <= 0 else min(max_frames, -(-total // stride)),
+    )
     while processed < max_frames:
         ok, frame = cap.read()
         if not ok:
@@ -704,6 +773,7 @@ def process_video_file(
             if best_preview is None or count >= best_preview[0]:
                 best_preview = (count, annotated.copy())
             processed += 1
+            progress.step(processed)
             idx += 1
             continue
 
@@ -805,6 +875,7 @@ def process_video_file(
             best_preview = (count, annotated.copy())
 
         processed += 1
+        progress.step(processed)
         idx += 1
 
     cap.release()
@@ -815,6 +886,7 @@ def process_video_file(
     if annotated_path and annotated_out:
         raw = Path(annotated_path)
         final = Path(annotated_out)
+        progress.stage("saving the annotated video")
         converted = transcode_browser_mp4(raw, fps=write_fps)
         if converted and converted.exists():
             if converted.resolve() != final.resolve():

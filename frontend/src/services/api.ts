@@ -533,6 +533,21 @@ export async function runPipeline(body?: {
   }, 20 * 60 * 1000);
 }
 
+export type PipelineProgress = {
+  active: boolean;
+  filename?: string;
+  stage?: string;
+  done?: number;
+  total?: number;
+  percent?: number | null;
+  elapsed_s?: number;
+  eta_s?: number | null;
+};
+
+export async function fetchPipelineProgress(): Promise<PipelineProgress> {
+  return request<PipelineProgress>("/api/v1/pipeline/progress", undefined, 10_000);
+}
+
 export async function fetchDetections(videoId: string): Promise<{
   video_id: string;
   run_id: string;

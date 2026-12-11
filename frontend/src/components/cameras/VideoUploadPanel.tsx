@@ -9,6 +9,8 @@ import {
   getApiBase,
   processVideo,
   runPipeline,
+  fetchPipelineProgress,
+  type PipelineProgress,
   TwinSnapshot,
   uploadVideo,
   VideoAsset,
@@ -73,14 +75,33 @@ export function VideoUploadPanel({
     return () => clearInterval(id);
   }, [refresh]);
 
+  const [live, setLive] = useState<PipelineProgress | null>(null);
   useEffect(() => {
     if (!busy) {
       setProgressPulse(0);
+      setLive(null);
       return;
     }
     const id = window.setInterval(() => setProgressPulse((p) => (p + 8) % 100), 280);
-    return () => window.clearInterval(id);
+    let stop = false;
+    const poll = async () => {
+      try {
+        const p = await fetchPipelineProgress();
+        if (!stop) setLive(p.active ? p : null);
+      } catch {
+        /* progress is a nice-to-have; the analysis itself reports errors */
+      }
+    };
+    poll();
+    const pid = window.setInterval(poll, 1000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+      window.clearInterval(pid);
+    };
   }, [busy]);
+  const livePercent = live?.percent ?? null;
+  const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.max(1, Math.round(s))} s`);
 
   const onAnalyzeCctv = async () => {
     if (!file) {
@@ -418,8 +439,19 @@ export function VideoUploadPanel({
                 <span className="spinner" aria-hidden /> {phaseLabel}… please wait
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-panel">
-                <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${20 + progressPulse * 0.7}%` }} />
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-300"
+                  style={{ width: `${livePercent != null ? Math.max(3, livePercent) : 20 + progressPulse * 0.7}%` }}
+                />
               </div>
+              {live && (
+                <p className="mt-2 text-xs text-ink">
+                  {live.stage ? live.stage.charAt(0).toUpperCase() + live.stage.slice(1) : "Working"}
+                  {live.total ? ` · frame ${live.done} of ${live.total}` : ""}
+                  {live.eta_s != null ? ` · about ${fmtSecs(live.eta_s)} left` : ""}
+                  {live.elapsed_s != null ? ` · ${fmtSecs(live.elapsed_s)} so far` : ""}
+                </p>
+              )}
             </div>
           )}
           {message && !busy && <Notice tone="success">{message}</Notice>}
