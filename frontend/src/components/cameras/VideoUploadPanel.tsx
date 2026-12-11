@@ -397,14 +397,12 @@ export function VideoUploadPanel({
           </div>
 
           <div>
-            <div className="mb-2 text-xs text-mist">Or try a bundled sample clip:</div>
+            <div className="mb-2 text-xs text-mist">Or try a bundled real sample clip (20 s, known answer):</div>
             <div className="flex flex-wrap gap-2">
               {(
                 [
-                  ["sparse_crowd.mp4", "Sparse crowd"],
-                  ["medium_crowd.mp4", "Medium crowd"],
-                  ["dense_crowd.mp4", "Dense crowd"],
-                  ["real_world_crowd.mp4", "Real CCTV"],
+                  ["real_world_crowd.mp4", "Street CCTV, about 6 people"],
+                  ["calm_corridor.mp4", "Quiet corridor, 0 to 2 people"],
                 ] as const
               ).map(([fname, label]) => (
                 <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm border border-line">
@@ -502,6 +500,7 @@ export function VideoUploadPanel({
                 {lastResult.count_mode_reason ? ` · Mode chosen because: ${lastResult.count_mode_reason}` : ""}
               </p>
             )}
+            {lastResult.analysis_note && <p className="text-xs text-mist">{lastResult.analysis_note}</p>}
 
             {zoneEntries.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -560,8 +559,8 @@ export function VideoUploadPanel({
                     {formatBytes(v.size_bytes)} · {v.source} · <span className="text-ink">{v.status}</span>
                   </div>
                 </div>
-                <button type="button" onClick={() => onProcess(v.id)} disabled={busy || v.status === "processing"} className="btn-outline btn-sm">
-                  {v.status === "processing" || (busy && phase === "detect") ? "Processing…" : "Analyse again"}
+                <button type="button" onClick={() => onProcess(v.id)} disabled={busy} className="btn-outline btn-sm">
+                  {busy && phase === "detect" ? "Processing…" : v.status === "failed" ? "Try again" : "Analyse again"}
                 </button>
               </li>
             ))}

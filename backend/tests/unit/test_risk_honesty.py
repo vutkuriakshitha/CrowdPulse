@@ -89,8 +89,26 @@ def test_rise_that_stays_sparse_is_not_a_surge():
 def test_density_trend_needs_enough_evidence():
     assert density_trend_per_min([1, 2], [0, 1], 10) == 0.0
     assert density_trend_per_min([1, 2, 3, 4], [0, 1, 2, 3], 10) == 0.0  # < 5 s of video
-    # 1 person per second over 10 m^2 = 6 p/m^2 per minute
-    assert abs(density_trend_per_min([0, 5, 10, 15], [0, 5, 10, 15], 10) - 6.0) < 1e-6
+    # 1 person per second over 10 m^2 = 6 p/m^2 per minute, measured over a full minute
+    t = list(range(0, 61, 5))
+    assert abs(density_trend_per_min(t, t, 10) - 6.0) < 1e-6
+    # the same slope seen for only 15 s is trusted a quarter as much
+    assert abs(density_trend_per_min([0, 5, 10, 15], [0, 5, 10, 15], 10) - 1.5) < 1e-6
+
+
+def test_noisy_counts_on_a_short_clip_are_not_a_trend():
+    # people walking in and out of a small zone on a 20 s street clip (vtest.avi):
+    # the counts wobble, they are not a build-up
+    counts = [2, 5, 3, 6, 2, 4, 6, 3, 5, 6]
+    times = [i * 2.0 for i in range(10)]
+    assert density_trend_per_min(counts, times, 14.4) == 0.0
+
+
+def test_rise_to_a_still_sparse_level_adds_little_surge():
+    fc = ZoneGraphForecaster({})
+    # 0.4 -> 1.2 p/m^2 is still free walking; 2.0 -> 3.5 is a real surge
+    assert fc.surge_feature(0.4, 1.2) < 0.4
+    assert fc.surge_feature(2.0, 3.5) == 1.5
 
 
 def test_different_inputs_give_different_scores():

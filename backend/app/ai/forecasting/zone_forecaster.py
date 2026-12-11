@@ -90,4 +90,9 @@ class ZoneGraphForecaster:
     def surge_feature(self, current: float, forecasted: float) -> float:
         """Predicted rise in density (p/m^2) above the free-walking level over the horizon.
         0 if flat, falling, or still sparse (0.1 -> 0.4 p/m^2 is not a surge)."""
-        return round(max(0.0, forecasted - max(current, FREE_FLOW_DENSITY)), 4)
+        rise = max(0.0, forecasted - max(current, FREE_FLOW_DENSITY))
+        # A rise that still ends in a sparse crowd (e.g. 0.4 -> 1.2 p/m^2) is not a crush surge:
+        # weight it by how close the forecast gets to restricted-flow density (2 p/m^2).
+        from app.ai.risk.zone_metrics import crowd_gate
+
+        return round(rise * crowd_gate(forecasted), 4)

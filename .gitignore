@@ -48,3 +48,7 @@ infra/docker/data/
 # Model weights (downloaded on first use)
 *.pth
 backend/models/
+
+# Small demo clips shipped with the repo (sample buttons on Video Upload)
+!backend/sample_videos/
+!backend/sample_videos/*.mp4

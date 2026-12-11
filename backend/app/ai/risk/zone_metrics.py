@@ -43,10 +43,22 @@ def density_trend_per_min(
         return 0.0
     t = np.asarray(times_sec, dtype=float)
     c = np.asarray(counts, dtype=float)
-    if float(t.max() - t.min()) < 5.0:
+    span = float(t.max() - t.min())
+    if span < 5.0:
         return 0.0
-    slope_per_sec = float(np.polyfit(t, c, 1)[0])
-    return round(slope_per_sec * 60.0 / max(float(area_m2), 1.0), 4)
+    slope_per_sec, intercept = (float(v) for v in np.polyfit(t, c, 1))
+    # Count noise (people walking in and out of a small zone) produces a slope on any short
+    # clip. Ignore slopes that are not clearly different from zero (|slope| < 2 standard errors),
+    # and trust a clip shorter than a minute only in proportion to its length.
+    resid = c - (slope_per_sec * t + intercept)
+    dof = len(c) - 2
+    sxx = float(((t - t.mean()) ** 2).sum())
+    if dof > 0 and sxx > 0:
+        se = float(np.sqrt((resid ** 2).sum() / dof / sxx))
+        if abs(slope_per_sec) < 2.0 * se:
+            return 0.0
+    evidence = min(1.0, span / 60.0)
+    return round(float(slope_per_sec) * evidence * 60.0 / max(float(area_m2), 1.0), 4)
 
 
 def build_zone_metrics(

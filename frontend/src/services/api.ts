@@ -429,6 +429,7 @@ export type DetectionResult = {
   count_confidence?: string;
   /** why density-map or person detection was chosen for this clip */
   count_mode_reason?: string;
+  analysis_note?: string;
   summary: {
     max_count: number;
     avg_count: number;

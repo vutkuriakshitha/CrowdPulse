@@ -308,6 +308,7 @@ class ProcessVideoUseCase:
                 "warnings": list(result.warnings),
                 "count_confidence": result.count_confidence,
                 "count_mode_reason": result.count_mode_reason,
+                "analysis_note": result.analysis_note,
                 "warning": " ".join(result.warnings) or None,
             }
         except (FileNotFoundError, ValueError):

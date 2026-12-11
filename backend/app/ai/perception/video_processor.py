@@ -7,6 +7,7 @@ import dataclasses
 import logging
 import math
 import subprocess
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -62,6 +63,7 @@ class VideoDetectionResult:
     warnings: list[str] = field(default_factory=list)
     count_confidence: str = ""
     count_mode_reason: str = ""
+    analysis_note: str = ""
 
 
 def smooth_counts(values: list[int], window: int = 3) -> list[int]:
@@ -183,6 +185,77 @@ def ensure_opencv_readable(path: Path) -> Path:
     if not ok2 or not grabbed or frame2 is None:
         raise ValueError(f"Transcoded file still unreadable: {dest.name}")
     return dest
+
+
+PROXY_MAX_SIDE = 1280  # 4K / 1080p uploads are analysed as a 720p copy
+PROXY_MAX_FPS = 15.0   # 60 fps phone clips are thinned to 15 fps before decoding
+
+
+def _probe(path: Path) -> tuple[int, int, float]:
+    cap = cv2.VideoCapture(str(path))
+    try:
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    finally:
+        cap.release()
+    return w, h, fps
+
+
+def proxy_size(w: int, h: int, max_side: int = PROXY_MAX_SIDE) -> tuple[int, int]:
+    """Even-numbered size whose long side is at most max_side (aspect kept)."""
+    side = max(w, h)
+    if side <= max_side:
+        return w - w % 2, h - h % 2
+    scale = max_side / float(side)
+    nw, nh = max(2, int(round(w * scale))), max(2, int(round(h * scale)))
+    return nw - nw % 2, nh - nh % 2
+
+
+def needs_proxy(w: int, h: int, fps: float) -> bool:
+    return max(w, h) > PROXY_MAX_SIDE or fps > PROXY_MAX_FPS * 2
+
+
+def make_analysis_proxy(path: Path, *, timeout: int = 900) -> tuple[Path, str | None]:
+    """Decode a 4K/60fps clip once with ffmpeg into a 720p, 15 fps H.264 copy.
+
+    Decoding every 4K frame in Python (twice: static-filter pass + main pass) is what made
+    big phone clips sit at "Processing..." for many minutes. Returns (path_to_analyse, note).
+    """
+    path = Path(path)
+    w, h, fps = _probe(path)
+    if w <= 0 or h <= 0 or not needs_proxy(w, h, fps):
+        return path, None
+    nw, nh = proxy_size(w, h)
+    out_fps = min(fps, PROXY_MAX_FPS) if fps > 0 else PROXY_MAX_FPS
+    dest = path.with_name(f"{path.stem}_proxy720.mp4")
+    note = f"Analysed a {nw}x{nh}, {out_fps:g} fps copy of the {w}x{h}, {fps:g} fps upload for speed."
+    if dest.exists() and dest.stat().st_size > 1000 and dest.stat().st_mtime >= path.stat().st_mtime:
+        return dest, note
+    ffmpeg = _ffmpeg_exe()
+    if not ffmpeg:
+        logger.warning("imageio-ffmpeg missing; analysing %s at full size (slow)", path.name)
+        return path, None
+    cmd = [
+        ffmpeg, "-y", "-loglevel", "error", "-threads", "0", "-i", str(path),
+        "-vf", f"fps={out_fps:g},scale={nw}:{nh}:flags=area",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-an",
+        str(dest),
+    ]
+    t0 = time.perf_counter()
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("proxy transcode failed for %s: %s", path.name, exc)
+        dest.unlink(missing_ok=True)
+        return path, None
+    if proc.returncode != 0 or not dest.exists() or dest.stat().st_size < 1000:
+        logger.warning("proxy transcode failed for %s: %s", path.name, (proc.stderr or "")[-300:])
+        dest.unlink(missing_ok=True)
+        return path, None
+    logger.info("pipeline.proxy %s %dx%d@%g -> %dx%d@%g in %.1fs", path.name, w, h, fps, nw, nh,
+                out_fps, time.perf_counter() - t0)
+    return dest, note
 
 
 def _maybe_downscale(frame: np.ndarray) -> np.ndarray:
@@ -442,6 +515,7 @@ def process_video_file(
         raise ValueError(f"Video file is empty: {path.name}")
 
     path = ensure_opencv_readable(path)
+    path, proxy_note = make_analysis_proxy(path)
     det = detector or get_person_detector()
     tracker = CentroidTracker()
     cap = cv2.VideoCapture(str(path))
@@ -892,6 +966,7 @@ def process_video_file(
         preview_path=preview_path,
         sample_gap_sec=round(sample_gap, 3),
         warnings=warnings,
+        analysis_note=proxy_note or "",
         count_confidence=count_confidence(
             use_density,
             float(_DENSITY_STATUS["density_est"]) if "density_est" in _DENSITY_STATUS else None,
@@ -924,6 +999,7 @@ def result_to_dict(result: VideoDetectionResult) -> dict:
         "warnings": result.warnings,
         "count_confidence": result.count_confidence,
         "count_mode_reason": result.count_mode_reason,
+        "analysis_note": result.analysis_note,
         "annotated_path": result.annotated_path,
         "preview_path": result.preview_path,
     }
