@@ -86,6 +86,7 @@ def _draw_detections(
     *,
     frame_count: int,
     unique_so_far: int,
+    banner: str | None = None,
 ) -> np.ndarray:
     """Draw numbered person boxes + live count banner for operator proof."""
     out = frame.copy()
@@ -107,7 +108,7 @@ def _draw_detections(
         cv2.putText(out, label, (x1 + 4, ty - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
         cv2.putText(out, conf, (x1, min(h - 4, y2 + 16)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
 
-    banner = f"CrowdPulse  |  People in frame: {frame_count}  |  Unique IDs: {unique_so_far}"
+    banner = banner or f"CrowdPulse  |  People in frame: {frame_count}  |  Unique IDs: {unique_so_far}"
     cv2.rectangle(out, (0, 0), (w, 36), (20, 40, 70), -1)
     cv2.putText(out, banner, (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
     return out
@@ -407,13 +408,13 @@ def decide_count_mode(density_est: float, detect_est: float | None, switch_count
     """Pick density-map counting or person detection for an unseen clip.
 
     * very dense (>= switch_count by the density map): density map
-    * a real crowd (>= 30) where the detector finds under 70% of the density estimate:
+    * a crowd (>= 15) where the detector misses at least 5 people and a quarter of the estimate:
       people are too small / occluded for boxes, so use the density map
     * otherwise detection (boxes, tracking, speeds work best on sparse scenes)
     """
     if density_est >= switch_count:
         return True, f"dense crowd (~{density_est:.0f} people)"
-    if detect_est is not None and density_est >= 30 and detect_est < 0.7 * density_est:
+    if detect_est is not None and density_est >= 15 and density_est - detect_est >= max(5.0, 0.25 * density_est):
         return True, f"detector sees {detect_est:.0f} of ~{density_est:.0f} people (occlusion)"
     return False, f"sparse enough for person detection (~{density_est:.0f} people)"
 
@@ -429,6 +430,18 @@ def count_confidence(use_density: bool, density_est: float | None, detect_est: f
     if density_est < 3 or (detect_est is not None and 0.8 <= (detect_est + 0.5) / (density_est + 0.5) <= 1.25):
         return "high: person detection agrees with the density-map cross-check"
     return "medium: person detection and density cross-check differ by more than 20%"
+
+
+def _make_tracker(sample_gap: float) -> CentroidTracker:
+    # remember people who vanish (behind a pillar, in a huddle) for ~10 s so they get their
+    # old ID back when they reappear instead of a new number
+    reid_window = max(10, int(round(10.0 / sample_gap))) if sample_gap > 0 else 40
+    if sample_gap > 0.6:
+        return CentroidTracker(min_hits=1, max_lost=2, reid_window=reid_window, sample_dt=sample_gap)
+    # a real person is seen for at least ~0.5 s; with dense sampling a 2-sample blip
+    # (a duplicate box during an overlap) would otherwise become an extra person
+    min_hits = max(2, min(5, int(round(0.5 / sample_gap)))) if sample_gap > 0 else 2
+    return CentroidTracker(min_hits=min_hits, reid_window=reid_window, sample_dt=sample_gap or None)
 
 
 def read_probe_frames(cap: cv2.VideoCapture, total: int) -> list[np.ndarray]:
@@ -477,6 +490,12 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
     if first >= CROWD_PROBE_MIN or (det_est is not None and det_est >= CROWD_PROBE_MIN):
         estimates += [counter.estimate(p)[0] for i, p in enumerate(probes) if p is not mid]
     est = float(np.median(estimates))
+    from app.ai.perception.density_counter import EXTREME_CROWD, get_density_counter as _gdc, resolve_weights
+
+    if (settings.density_weights or "auto").lower() == "auto" and est >= EXTREME_CROWD:
+        # hundreds of people packed together: the QNRF-trained weights count these best
+        counter = _gdc("QNRF")
+        est = float(np.median([counter.estimate(p)[0] for p in probes]))
     use, reason = decide_count_mode(est, det_est, settings.density_switch_count)
     _DENSITY_STATUS["density_est"] = f"{est:.1f}"
     if det_est is not None:
@@ -595,16 +614,7 @@ def _process_video_file(
     # several metres between samples, so the tracker cannot demand two matched sightings
     # before counting someone (that is what made counts jump 1,2,3 -> 6 and miss people).
     sample_gap = stride / fps if fps > 0 else 0.0
-    # remember people who vanish (behind a pillar, in a huddle) for ~10 s so they get their
-    # old ID back when they reappear instead of a new number
-    reid_window = max(10, int(round(10.0 / sample_gap))) if sample_gap > 0 else 40
-    if sample_gap > 0.6:
-        tracker = CentroidTracker(min_hits=1, max_lost=2, reid_window=reid_window, sample_dt=sample_gap)
-    else:
-        # a real person is seen for at least ~0.5 s; with dense sampling a 2-sample blip
-        # (a duplicate box during an overlap) would otherwise become an extra person
-        min_hits = max(2, min(5, int(round(0.5 / sample_gap)))) if sample_gap > 0 else 2
-        tracker = CentroidTracker(min_hits=min_hits, reid_window=reid_window, sample_dt=sample_gap or None)
+    tracker = _make_tracker(sample_gap)
     width, height = src_w, src_h
     if max(src_w, src_h) > MAX_DETECT_SIDE:
         scale = MAX_DETECT_SIDE / float(max(src_w, src_h))
@@ -637,6 +647,8 @@ def _process_video_file(
         if total > max_frames:
             stride = max(1, int(math.ceil(total / float(max_frames))))
         logger.info("pipeline.density on CPU: %d frames, stride %d", max_frames, stride)
+        sample_gap = stride / fps if fps > 0 else 0.0
+        tracker = _make_tracker(sample_gap)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -766,6 +778,19 @@ def _process_video_file(
                 "label": lab_small,
             }
             annotated = _draw_density(frame, d_map, d_total, zone_counts_f, assigner)
+            # Also follow the people who are clearly visible, so they keep IDs (and speeds) even
+            # though the total comes from the density map (it also counts half-hidden people).
+            vis = tracker.update(det.detect(frame), frame=frame)
+            vis_present = tracker.present_tracks(max_gap=1, frame_size=(fw_, fh))
+            for t in vis:
+                if t.track_id > 0:
+                    seen_tracks.add(t.track_id)
+            timeline[-1].active_tracks = len(vis_present)
+            annotated = _draw_detections(
+                annotated, vis_present, frame_count=count, unique_so_far=len(seen_tracks),
+                banner=(f"CrowdPulse | Estimated people: {count} | Tracked individually: "
+                        f"{len(vis_present)} | IDs: {len(seen_tracks)}"),
+            )
             if writer is not None:
                 writer.write(annotated)
             if frames_dir is not None:
@@ -1044,7 +1069,7 @@ def _process_video_file(
         timeline=timeline,
         sample_boxes=sample_boxes,
         zone_summary=zone_summary,
-        unique_tracks=(max(counts) if counts else 0) if use_density else len(seen_tracks),
+        unique_tracks=len(seen_tracks),
         zone_analytics=zone_analytics,
         annotated_path=annotated_path,
         preview_path=preview_path,

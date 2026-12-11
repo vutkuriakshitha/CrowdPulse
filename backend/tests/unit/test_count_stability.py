@@ -93,6 +93,8 @@ def test_count_mode_decision_for_unseen_videos():
     assert decide_count_mode(80, 30, 150)[0] is True       # detector misses occluded people
     assert decide_count_mode(80, 72, 150)[0] is False      # detector agrees: keep boxes + tracking
     assert decide_count_mode(8, 2, 150)[0] is False        # near-empty scene
+    assert decide_count_mode(27, 20, 150)[0] is True       # tourists half hidden behind railings
+    assert decide_count_mode(8, 6, 150)[0] is False        # street: 2 missed is within noise
     assert count_confidence(False, 20, 19, "ultralytics-yolo").startswith("high")
     assert count_confidence(False, None, None, "opencv").startswith("low")
     assert count_confidence(True, 500, 40, "ultralytics-yolo").startswith("medium")

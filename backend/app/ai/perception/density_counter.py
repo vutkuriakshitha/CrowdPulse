@@ -92,7 +92,7 @@ class DensityCounter:
     def __init__(self, weights: str | None = None, max_side: int | None = None, device: str | None = None):
         import torch
 
-        self.weights = weights or settings.density_weights
+        self.weights = resolve_weights(weights)
         self.max_side = int(max_side or settings.density_max_side)
         if device is None:
             if torch.cuda.is_available():
@@ -161,6 +161,24 @@ def heatmap_overlay(frame_bgr: np.ndarray, den: np.ndarray, alpha: float = 0.45)
     return (frame_bgr * (1 - alpha * mask) + heat * (alpha * mask)).astype(np.uint8)
 
 
-@lru_cache(maxsize=1)
-def get_density_counter() -> DensityCounter:
-    return DensityCounter()
+# Which DM-Count weights to use. Measured on real frames (hand counts in brackets):
+#   street clip (6, 8):  SHA 6.8, 8.3   SHB 6.0, 6.3   QNRF 7.7, 11.5
+#   palace clip (~28):   SHA 28.2       SHB 31.7       QNRF 45.8
+# QNRF (trained on crowds of hundreds to thousands) over-counts ordinary crowds by 30-60 %,
+# so "auto" uses SHA and switches to QNRF only for extreme crowds (see EXTREME_CROWD).
+EXTREME_CROWD = 300.0
+
+
+def resolve_weights(name: str | None = None) -> str:
+    name = (name or settings.density_weights or "auto").upper()
+    return "SHA" if name == "AUTO" else name
+
+
+@lru_cache(maxsize=3)
+def _cached_counter(weights: str) -> DensityCounter:
+    return DensityCounter(weights=weights)
+
+
+def get_density_counter(weights: str | None = None) -> DensityCounter:
+    """Loaded once per weights file and reused (loading takes a second or two)."""
+    return _cached_counter(resolve_weights(weights))

@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     static_filter_enabled: bool = True
     # Dense-crowd counting (density map) -- used when person detection cannot resolve individuals
     count_mode: str = "auto"            # auto | detect | density
-    density_weights: str = "QNRF"       # QNRF (very dense) | SHA (dense) | SHB (sparse)
+    density_weights: str = "auto"       # auto (SHA; QNRF for extreme crowds) | QNRF | SHA | SHB
     density_max_side: int = 1536
     density_switch_count: int = 150     # auto: switch to density mode above this estimated count
     static_filter_max_conf: float = 0.65
