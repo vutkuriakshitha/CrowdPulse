@@ -769,6 +769,22 @@ def _process_video_file(
     annotated_path: str | None = None
     preview_path: str | None = None
     best_preview: tuple[int, np.ndarray] | None = None  # (count, frame)
+    best_rank: tuple[int, int] = (-1, -1)  # (shown count, boxes agree with it)
+    pending_draw: tuple | None = None
+
+    def _emit_detect_frame(j, frame_j, present_j, unique_j, has_people, all_counts, n):
+        nonlocal best_preview, best_rank
+        shown = int(round(float(np.median(all_counts[max(0, j - 1):min(n, j + 2)]))))
+        annotated_j = _draw_detections(frame_j, present_j, frame_count=shown, unique_so_far=unique_j)
+        if writer is not None:
+            writer.write(annotated_j)
+        if frames_dir is not None:
+            cv2.imwrite(str(frames_dir / f"{j:04d}.jpg"), annotated_j)
+        # evidence frame: the busiest moment, preferring a frame whose boxes match its banner
+        rank = (shown, int(len(present_j) == shown))
+        if has_people and rank >= best_rank:
+            best_rank = rank
+            best_preview = (shown, annotated_j)
     write_fps = max(2.0, min(fps / stride, 12.0))
     frames_dir: Path | None = None
     if annotated_out:
@@ -986,23 +1002,21 @@ def _process_video_file(
                 for t in active[:12]
             ]
 
-        annotated = _draw_detections(
-            frame,
-            present,
-            frame_count=count,
-            unique_so_far=len(seen_tracks),
-        )
-        if writer is not None:
-            writer.write(annotated)
-        if frames_dir is not None:
-            cv2.imwrite(str(frames_dir / f"{processed:04d}.jpg"), annotated)
-        if active and (best_preview is None or count >= best_preview[0]):
-            best_preview = (count, annotated.copy())
+        # The reported count is smoothed afterwards (centred median of 3, see smooth_counts), so
+        # a frame is drawn one sample late, once its neighbour is known: the banner then shows
+        # the same number as the timeline and the "peak" card (not a one-sample spike of 9
+        # when the peak is 8).
+        if pending_draw is not None:
+            _emit_detect_frame(*pending_draw, counts, len(counts))
+        pending_draw = (processed, frame, list(present), len(seen_tracks), bool(active))
 
         processed += 1
         progress.step(processed)
         idx += 1
 
+    if pending_draw is not None:
+        _emit_detect_frame(*pending_draw, counts, len(counts))
+        pending_draw = None
     cap.release()
     if writer is not None:
         writer.release()
