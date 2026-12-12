@@ -1,100 +1,79 @@
 "use client";
 
+import clsx from "clsx";
 import { TwinZoneCard } from "@/services/api";
+import { BAND_META, Empty, RiskBadge } from "@/components/console/ui";
+import { ContributionBars } from "@/components/console/ZoneDetailPanel";
+import { zoneBand } from "@/components/digital-twin/DigitalTwinMap";
 
-const FEATURE_LABELS: Record<string, string> = {
-  density_norm: "Crowd density vs safe capacity",
-  speed_drop: "Walking speed drop vs baseline",
-  opposing_flow: "Opposing / conflicting movement",
-  group_cohesion: "Dense group formation",
-  abnormal_motion: "Abnormal motion / turbulence",
-  exit_pressure: "Exit queue pressure",
-  weather_factor: "Adverse weather impact",
-  time_prior: "Event-phase congestion prior",
-  historical_hotspot: "Historical hotspot pattern",
-  emergency_flag: "Active emergency event",
-  forecast_surge: "Predicted surge in next horizon",
-};
+/** Explainable risk per zone, highest first. High and Critical zones open by default. */
+export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?: number }) {
+  const monitored = (zones ?? []).filter((z) => z.monitored !== false);
+  const unmonitored = (zones ?? []).filter((z) => z.monitored === false);
+  const sorted = [...monitored].sort((a, b) => Number(b.risk.dcrs) - Number(a.risk.dcrs)).slice(0, limit);
 
-export function RiskCards({ zones }: { zones: TwinZoneCard[] }) {
-  const sorted = [...zones].sort((a, b) => b.risk.dcrs - a.risk.dcrs).slice(0, 3);
   return (
-    <div className="panel panel-risk p-3">
-      <h2 className="section-label mb-2 text-sm font-semibold text-ink">Explainable Risk</h2>
-      <div className="space-y-2">
+    <section className="panel">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">Explainable risk</h2>
+          <p className="mt-0.5 text-xs text-mist">Each score broken down into the factors that raised it</p>
+        </div>
+      </div>
+
+      <div className="space-y-3 p-4">
         {sorted.map((z) => {
-          const contribs = (z.explanation.contributions || []).slice(0, 5);
-          const maxImpact = Math.max(...contribs.map((c) => Math.abs(c.contribution)), 0.01);
+          const band = zoneBand(z);
+          const m = BAND_META[band];
           return (
             <details
               key={z.zone.id}
-              className="rounded-lg border border-line bg-soft/40 p-3"
-              open={z.risk.band === "red" || z.risk.band === "orange"}
+              className={clsx("group rounded-xl border bg-panel", m.border)}
+              open={band === "red" || band === "orange"}
             >
-              <summary className="cursor-pointer list-none">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-medium">
-                      Zone {z.zone.code} — {z.zone.name}
-                    </div>
-                    <div className="font-mono text-xs text-mist">
-                      {z.metrics.count} ppl · dens {z.metrics.density.toFixed(2)} · speed{" "}
-                      {z.metrics.mean_speed.toFixed(2)}
-                    </div>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-soft/50">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-ink">
+                    Zone {z.zone.code} <span className="font-normal text-mist">· {z.zone.name}</span>
                   </div>
-                  <div
-                    className={`rounded px-2 py-1 font-mono text-sm ${
-                      z.risk.band === "red"
-                        ? "bg-signal-red/20 text-signal-red"
-                        : z.risk.band === "orange"
-                          ? "bg-signal-orange/20 text-signal-orange"
-                          : z.risk.band === "yellow"
-                            ? "bg-signal-yellow/20 text-signal-yellow"
-                            : "bg-signal-green/20 text-signal-green"
-                    }`}
-                  >
-                    {z.risk.dcrs.toFixed(0)}
+                  <div className="mt-0.5 text-xs text-mist">
+                    {z.metrics.count} people · {z.metrics.density.toFixed(2)} /m² · {z.metrics.mean_speed.toFixed(2)} m/s
                   </div>
+                  {z.timing?.minutes_to_critical != null && (
+                    <div className="mt-0.5 text-xs font-semibold text-signal-red">
+                      {z.timing.minutes_to_critical === 0
+                        ? `At crush-risk density (${z.timing.critical_density}+ /m²)`
+                        : `Crush-risk density in about ${z.timing.minutes_to_critical} min`}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <RiskBadge band={band} score={z.risk.dcrs} />
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-mist transition-transform group-open:rotate-180" aria-hidden>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
                 </div>
               </summary>
-
-              {contribs.length > 0 ? (
-                <div className="mt-3 space-y-2 border-t border-line pt-2">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-mist">
-                    Why this score
-                  </div>
-                  {contribs.map((c) => {
-                    const label = FEATURE_LABELS[c.feature] || c.feature;
-                    const pct = Math.min(100, (Math.abs(c.contribution) / maxImpact) * 100);
-                    return (
-                      <div key={c.feature}>
-                        <div className="mb-0.5 flex justify-between gap-2 font-mono text-[10px] text-ink/75">
-                          <span className="truncate">{label}</span>
-                          <span>
-                            {c.value.toFixed(2)} · {c.contribution >= 0 ? "+" : ""}
-                            {c.contribution.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="h-1.5 overflow-hidden rounded bg-soft">
-                          <div
-                            className="h-full rounded bg-accent/80"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] text-ink/75">
-                  {z.explanation.narrative}
-                </pre>
-              )}
+              <div className="border-t border-line px-4 py-4">
+                {(z.explanation?.contributions ?? []).length ? (
+                  <ContributionBars contributions={z.explanation.contributions ?? []} limit={5} />
+                ) : (
+                  <p className="whitespace-pre-wrap text-sm text-mist">{z.explanation?.narrative || "No explanation available yet."}</p>
+                )}
+              </div>
             </details>
           );
         })}
-        {!sorted.length && <p className="text-sm text-mist">No zone risk yet.</p>}
+
+        {!sorted.length && (
+          <Empty title="No zone has been scored yet">Upload and analyse a CCTV clip to calculate risk scores.</Empty>
+        )}
+        {unmonitored.length > 0 && (
+          <p className="px-1 text-xs text-mist">
+            No data yet for {unmonitored.map((z) => `Zone ${z.zone.code}`).join(", ")}. These zones are not scored.
+          </p>
+        )}
       </div>
-    </div>
+    </section>
   );
 }

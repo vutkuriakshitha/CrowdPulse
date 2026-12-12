@@ -17,7 +17,7 @@ export type LoginResponse = {
 const TOKEN_KEY = "crowdpulse_token";
 const USER_KEY = "crowdpulse_user";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -82,10 +82,17 @@ export async function fetchMe(): Promise<AuthUser> {
   const token = getToken();
   if (!token) throw new Error("Not signed in");
 
-  const res = await fetch(`${API}/api/v1/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    // Backend unreachable: clear the token so /login does not bounce back to / in a loop
+    clearSession();
+    throw new Error(`Cannot reach CrowdPulse API at ${API}. Is the backend running?`);
+  }
   if (!res.ok) {
     clearSession();
     throw new Error("Session expired. Please sign in again.");

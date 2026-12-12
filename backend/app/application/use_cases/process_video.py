@@ -12,7 +12,8 @@ from sqlalchemy.orm import selectinload
 
 from app.ai.perception.video_processor import process_video_file, result_to_dict
 from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
-from app.domain.entities.crowd import ZoneMetrics
+from app.ai.risk.zone_metrics import build_zone_metrics
+from app.infrastructure.persistence.repository import upsert_alerts
 from app.infrastructure.persistence.models import (
     AlertModel,
     DetectionRunModel,
@@ -63,7 +64,7 @@ class ProcessVideoUseCase:
             for z in sorted(venue.zones, key=lambda x: x.code)
         ]
 
-    def _push_zone_counts_to_twin(self, zone_summary: dict[str, dict]) -> None:
+    def _push_zone_counts_to_twin(self, zone_summary: dict[str, dict], density_mode: bool = False) -> None:
         """Update live twin metrics from video analytics (FOV-aware density for DCRS)."""
         now = time.time()
         code_to_zone = {z["code"]: z for z in twin_store.venue.get("zones", [])}
@@ -74,34 +75,43 @@ class ProcessVideoUseCase:
             zid = z["id"]
             area = float(summary.get("area_m2") or z.get("area_m2") or 100.0)
             peak = int(max(summary.get("max_count") or 0, summary.get("latest_count") or 0))
-            density = camera_fov_density(peak, area)
+            if density_mode:
+                # Density-map counting covers the whole view, and the zone polygons span the whole
+                # view, so the real zone footprint is the right denominator. Use the typical (average)
+                # count, not a single-frame spike (camera pans can briefly inflate one frame).
+                peak = int(round(float(summary.get("avg_count") or summary.get("latest_count") or 0)))
+                density = peak / max(float(area), 1.0)
+                fov_area = float(area)
+            else:
+                density = camera_fov_density(peak, area)
+                fov_area = max(6.0, min(area * 0.08, 20.0))
             mean_speed = float(summary.get("mean_speed") or 0.0)
-            opposing = float(summary.get("opposing_flow") or 0.0)
-            congestion = float(summary.get("congestion_index") or 0.0)
-            # Recompute pressure proxies with FOV density so DCRS can escalate on dense clips
-            exit_pressure = min(2.0, density / 3.0 + opposing * 0.5 + congestion * 0.4)
-            abnormal = float(summary.get("abnormal_motion") or 0.0)
-            if peak >= 4 and abnormal < 0.2:
-                abnormal = min(1.0, 0.15 + peak * 0.04)
-            twin_store.metrics[zid] = ZoneMetrics(
-                zone_id=UUID(zid),
-                timestamp=now,
-                count=peak,
-                density=round(density, 4),
-                mean_speed=mean_speed,
-                opposing_flow=opposing,
-                group_cohesion=float(summary.get("group_cohesion") or 0.0),
-                abnormal_motion=abnormal,
-                exit_pressure=round(exit_pressure, 3),
-                weather_factor=0.0,
-                time_prior=0.5,
-                historical_hotspot=0.2 if code != "B" else 0.45,
-                emergency_flag=0.0,
-                forecast_surge=max(congestion, min(1.5, density / 4.0)),
+            speed_samples = int(summary.get("speed_samples") or 0)
+            if density_mode and mean_speed < 0.15:
+                # optical flow near zero = a standing/seated crowd, not a crowd that slowed down
+                speed_samples = 0
+            denom = fov_area if not density_mode else max(float(area), 1.0)
+            trend = float(summary.get("count_trend_per_min") or 0.0) / max(denom, 1.0)
+            # All values are measured; nothing is invented from the head count or zone code.
+            twin_store.set_zone_metrics(
+                zid,
+                build_zone_metrics(
+                    zid,
+                    timestamp=now,
+                    count=peak,
+                    density=density,
+                    mean_speed=mean_speed,
+                    speed_samples=speed_samples,
+                    opposing_flow=float(summary.get("opposing_flow") or 0.0),
+                    abnormal_motion=float(summary.get("abnormal_motion") or 0.0),
+                    group_cohesion=float(summary.get("group_cohesion") or 0.0),
+                    congestion_index=float(summary.get("congestion_index") or 0.0),
+                    density_trend=trend,
+                ),
             )
             # Keep raw analytics density on summary for API transparency
             summary["risk_density"] = round(density, 4)
-            summary["fov_area_m2"] = round(max(6.0, min(area * 0.08, 20.0)), 2)
+            summary["fov_area_m2"] = round(fov_area, 2)
 
     async def _persist_risk(
         self,
@@ -127,31 +137,7 @@ class ProcessVideoUseCase:
                     source="video",
                 )
             )
-        for alert in risk_result.get("alerts", []):
-            expl = alert.get("explanation")
-            if isinstance(expl, str):
-                expl_payload = {
-                    "narrative": expl,
-                    "actions": alert.get("actions"),
-                    "rationale": alert.get("rationale"),
-                }
-            else:
-                expl_payload = {
-                    **(expl or {}),
-                    "actions": alert.get("actions"),
-                    "rationale": alert.get("rationale"),
-                }
-            self.session.add(
-                AlertModel(
-                    id=UUID(alert["id"]),
-                    zone_id=UUID(alert["zone_id"]),
-                    severity=alert.get("severity") or "warning",
-                    status="open",
-                    dcrs=float(alert["dcrs"]),
-                    band=str(alert["band"]),
-                    explanation=expl_payload,
-                )
-            )
+        await upsert_alerts(self.session, risk_result.get("alerts") or [])
 
     async def execute(
         self,
@@ -159,6 +145,7 @@ class ProcessVideoUseCase:
         *,
         frame_stride: int | None = None,
         max_frames: int | None = None,
+        visible_area_m2: float | None = None,
     ) -> dict:
         import asyncio
 
@@ -205,6 +192,8 @@ class ProcessVideoUseCase:
                 venue_zones=venue_zones,
                 annotated_out=annotated_out,
                 preview_out=preview_out,
+                visible_area_m2=visible_area_m2,
+                display_name=row.original_filename,
             )
             payload = result_to_dict(result)
             empty_detections = result.frames_processed == 0 or (
@@ -218,7 +207,7 @@ class ProcessVideoUseCase:
                     video_id,
                     result.frames_processed,
                 )
-            self._push_zone_counts_to_twin(result.zone_summary)
+            self._push_zone_counts_to_twin(result.zone_summary, density_mode=(result.backend == "density-map"))
             logger.info("pipeline.stage=dcrs_era_recommend video_id=%s", video_id)
             risk_result = EvaluateVenueRiskUseCase().execute(clear_alerts=True)
 
@@ -316,11 +305,12 @@ class ProcessVideoUseCase:
                 "empty_detections": empty_detections,
                 "annotated_url": annotated_url,
                 "preview_url": preview_url,
-                "warning": (
-                    "No people detected in sampled frames. Twin updated with zero counts."
-                    if empty_detections
-                    else None
-                ),
+                # every honest caveat about this count (fallback detector, nothing found, sparse sampling)
+                "warnings": list(result.warnings),
+                "count_confidence": result.count_confidence,
+                "count_mode_reason": result.count_mode_reason,
+                "analysis_note": result.analysis_note,
+                "warning": " ".join(result.warnings) or None,
             }
         except (FileNotFoundError, ValueError):
             row.status = "failed"

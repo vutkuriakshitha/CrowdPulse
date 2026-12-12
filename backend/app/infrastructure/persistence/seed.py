@@ -94,7 +94,7 @@ DEMO_CAMERAS = [
 CONTROL_ROOM_USERS = [
     {
         "username": "tsp.operator",
-        "password": "Operator@TS2026",
+        "password_setting": "demo_operator_password",
         "full_name": "Control Room Operator",
         "role": "operator",
         "organization": "Telangana State Police",
@@ -102,7 +102,7 @@ CONTROL_ROOM_USERS = [
     },
     {
         "username": "tsp.admin",
-        "password": "Admin@TS2026",
+        "password_setting": "demo_admin_password",
         "full_name": "Control Room Administrator",
         "role": "admin",
         "organization": "Telangana State Police",
@@ -110,7 +110,7 @@ CONTROL_ROOM_USERS = [
     },
     {
         "username": "stadium.ops",
-        "password": "Stadium@TS2026",
+        "password_setting": "demo_stadium_password",
         "full_name": "Stadium Operations Officer",
         "role": "operator",
         "organization": "Aether Arena Operations",
@@ -121,6 +121,10 @@ CONTROL_ROOM_USERS = [
 
 async def seed_control_room_users(session: AsyncSession) -> int:
     """Idempotently seed TSP / stadium control-room accounts."""
+    from app.core.config import settings
+
+    if not settings.seed_demo_users:
+        return 0
     created = 0
     for u in CONTROL_ROOM_USERS:
         exists = await session.scalar(select(func.count()).select_from(UserModel).where(UserModel.username == u["username"]))
@@ -129,7 +133,7 @@ async def seed_control_room_users(session: AsyncSession) -> int:
         session.add(
             UserModel(
                 username=u["username"],
-                password_hash=hash_password(u["password"]),
+                password_hash=hash_password(getattr(settings, u["password_setting"])),
                 full_name=u["full_name"],
                 role=u["role"],
                 organization=u["organization"],

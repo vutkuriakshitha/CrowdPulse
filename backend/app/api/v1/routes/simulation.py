@@ -5,6 +5,8 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
+
+from app.api.deps import AuthUser, require_operator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster
@@ -23,6 +25,7 @@ router = APIRouter()
 async def run_what_if(
     scenario: SimulationScenario,
     db: AsyncSession = Depends(get_db),
+    _: AuthUser = Depends(require_operator),
 ):
     if not twin_store.metrics:
         raise HTTPException(status_code=503, detail="Twin metrics not loaded")

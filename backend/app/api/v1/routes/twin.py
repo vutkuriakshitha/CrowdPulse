@@ -19,7 +19,9 @@ async def twin_zones():
 
 
 @router.post("/reset-metrics")
-async def reset_demo_metrics(_: AuthUser = Depends(require_admin)):
-    """Restore seeded demo densities (Zone B hot) and re-run DCRS. Admin only."""
-    twin_store._seed_metrics()
+async def reset_metrics(_: AuthUser = Depends(require_admin)):
+    """Clear all live zone readings, alerts and decisions so every zone shows "No data"
+    until new video is processed. Admin only. (It used to call a seeding function that
+    no longer exists and crashed with a 500.)"""
+    twin_store.reset_all_to_no_data()
     return EvaluateVenueRiskUseCase().execute(clear_alerts=True)

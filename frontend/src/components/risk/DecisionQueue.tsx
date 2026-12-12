@@ -1,14 +1,9 @@
 "use client";
 
+import clsx from "clsx";
 import { useState } from "react";
 import { ackAction, TwinAction, TwinAlert } from "@/services/api";
-
-function narrativeOf(a: TwinAlert): string {
-  const e = a.explanation;
-  if (!e) return "";
-  if (typeof e === "string") return e;
-  return e.narrative || "";
-}
+import { BAND_META, Empty, Notice, RiskBadge, toBand } from "@/components/console/ui";
 
 function topLabels(a: TwinAlert): string[] {
   const e = a.explanation;
@@ -21,169 +16,218 @@ function statusOf(act: TwinAction): string {
   return (act.status || "pending").toLowerCase();
 }
 
+const URGENCY: Record<string, { label: string; cls: string }> = {
+  immediate: { label: "Act now", cls: "border-signal-red/40 bg-tint-red text-signal-red" },
+  act_soon: { label: "Act within 5 min", cls: "border-signal-orange/40 bg-tint-orange text-signal-orange" },
+  prepare: { label: "Prepare", cls: "border-signal-yellow/40 bg-tint-yellow text-signal-yellow" },
+};
+
+function deadline(min?: number): string | null {
+  if (min == null) return null;
+  return min <= 0 ? "Do now" : `Do within ${min} min`;
+}
+
+function pendingDeadline(act: TwinAction): string | null {
+  if ((act.status || "pending").toLowerCase() !== "pending") return null;
+  return deadline(act.payload?.act_within_min);
+}
+
+function timeOf(ts?: number): string {
+  if (!ts) return "";
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 type Props = {
   alerts: TwinAlert[];
   onAcked?: (alert: TwinAlert) => void;
+  limit?: number;
+  compact?: boolean;
 };
 
-export function DecisionQueue({ alerts, onAcked }: Props) {
+/**
+ * Operator decision queue: each alert lists ranked recommended actions.
+ * Accept / Dismiss is sent to the backend and recorded with the operator's name and time.
+ */
+export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: Props) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [local, setLocal] = useState<Record<string, TwinAlert>>({});
 
   const visible = alerts.map((a) => local[a.id] || a);
+  const pendingCount = visible.reduce((n, a) => n + (a.actions || []).filter((x) => statusOf(x) === "pending").length, 0);
 
   const onAck = async (alert: TwinAlert, act: TwinAction, status: "accepted" | "dismissed") => {
-    const key = `${alert.id}:${act.action_type}:${status}`;
+    const key = `${alert.id}:${act.action_type}`;
     setBusyKey(key);
     setError(null);
     try {
-      const res = await ackAction({
-        alert_id: alert.id,
-        action_type: act.action_type,
-        status,
-      });
+      const res = await ackAction({ alert_id: alert.id, action_type: act.action_type, status });
       setLocal((prev) => ({ ...prev, [alert.id]: res.alert }));
       onAcked?.(res.alert);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update action status");
+      setError(e instanceof Error ? e.message : "Could not record the decision");
     } finally {
       setBusyKey(null);
     }
   };
 
   return (
-    <div className="panel panel-alert max-h-[420px] overflow-auto p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="section-label text-sm font-semibold text-ink">Decision Queue</h2>
-        <span className="font-mono text-[10px] text-mist">GB · Accept / Dismiss</span>
+    <section className="panel flex flex-col">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">Decision queue</h2>
+          <p className="mt-0.5 text-xs text-mist">Actions for zones at High risk or heading to crush-risk density, with what to do and by when. Every choice is logged.</p>
+        </div>
+        <span className={clsx("chip", pendingCount > 0 && "!border-signal-orange/40 !bg-tint-orange !text-signal-orange")}>
+          {pendingCount} pending
+        </span>
       </div>
-      {error && (
-        <p className="mb-2 rounded border border-signal-red/40 bg-signal-red/10 px-2 py-1 text-xs text-signal-red">
-          {error}
-        </p>
-      )}
-      <div className="space-y-3">
-        {visible.slice(0, 4).map((a) => {
-          const why = narrativeOf(a);
+
+      <div className={clsx("space-y-3 overflow-auto p-4", !compact && "max-h-[calc(100vh-12rem)]")}>
+        {error && <Notice tone="error">{error}</Notice>}
+
+        {visible.slice(0, limit).map((a) => {
+          const band = toBand(a.band);
+          const m = BAND_META[band];
           const labels = topLabels(a);
-          const band = a.band || "";
-          const bandCls =
-            band === "red"
-              ? "border-signal-red/40"
-              : band === "orange"
-                ? "border-signal-orange/40"
-                : "border-line";
-          const actions = (a.actions || []).slice(0, 5);
-          const maxConf = Math.max(...actions.map((x) => x.confidence ?? 0), 0.01);
+          const actions = (a.actions || []).slice(0, compact ? 3 : 6);
           return (
-            <details
-              key={a.id}
-              className={`rounded-lg border bg-soft/50 p-3 open:bg-soft/70 ${bandCls}`}
-              open={band === "red" || band === "orange"}
-            >
-              <summary className="cursor-pointer list-none">
-                <div className="mb-1 flex justify-between font-mono text-xs text-mist">
-                  <span>
-                    Zone {a.zone_code}
-                    {band ? ` · ${band.toUpperCase()}` : ""}
-                  </span>
-                  <span>DCRS {a.dcrs.toFixed(0)}</span>
+            <article key={a.id} className={clsx("overflow-hidden rounded-xl border bg-panel", m.border)}>
+              <header className={clsx("flex flex-wrap items-center justify-between gap-2 px-4 py-3", m.tint)}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-ink">Zone {a.zone_code}</span>
+                  {a.urgency && URGENCY[a.urgency] && (
+                    <span className={clsx("chip !py-0.5 text-xs font-semibold", URGENCY[a.urgency].cls)}>
+                      {URGENCY[a.urgency].label}
+                    </span>
+                  )}
                 </div>
+                <RiskBadge band={band} score={a.dcrs} />
+              </header>
+
+              <div className="space-y-3 px-4 py-3">
+                {a.headline && <p className="text-sm font-medium text-ink">{a.headline}</p>}
                 {labels.length > 0 && (
-                  <div className="mb-1 flex flex-wrap gap-1">
-                    {labels.map((lab) => (
-                      <span
-                        key={lab}
-                        className="rounded border border-line bg-soft/80 px-1.5 py-0.5 text-[10px] text-ink/75"
-                      >
-                        {lab}
-                      </span>
-                    ))}
+                  <div>
+                    <div className="mb-1 text-xs text-mist">Main reasons</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {labels.map((lab) => (
+                        <span key={lab} className="rounded-full border border-line bg-soft px-2 py-0.5 text-xs text-ink">
+                          {lab}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
-                <div className="text-[11px] text-mist">
-                  {actions.length} ranked actions — Accept or Dismiss for control-room log
-                </div>
-              </summary>
-              {why && (
-                <pre className="mt-2 whitespace-pre-wrap border-t border-line pt-2 font-mono text-[11px] text-ink/75">
-                  {why}
-                </pre>
-              )}
-              {a.rationale && <p className="mt-2 text-xs text-mist">{a.rationale}</p>}
-              <div className="mt-2 space-y-2">
-                {actions.map((act, idx) => {
-                  const conf = typeof act.confidence === "number" ? act.confidence : 0;
-                  const pct = Math.round(conf * 100);
-                  const bar = Math.min(100, (conf / maxConf) * 100);
-                  const st = statusOf(act);
-                  const pending = st === "pending";
-                  const acceptKey = `${a.id}:${act.action_type}:accepted`;
-                  const dismissKey = `${a.id}:${act.action_type}:dismissed`;
-                  return (
-                    <div
-                      key={act.action_type + act.title}
-                      className="rounded border border-line/60 bg-soft/40 px-2 py-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2 text-sm text-ink/90">
-                        <span>
-                          <span className="font-mono text-[10px] text-mist">#{idx + 1}</span> {act.title}
-                        </span>
-                        <span className="shrink-0 font-mono text-[11px] text-accent">{pct}%</span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded bg-soft">
-                        <div className="h-full rounded bg-accent/80" style={{ width: `${bar}%` }} />
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-mono text-[10px] text-mist">{act.action_type}</div>
-                        {!pending ? (
-                          <div
-                            className={
-                              st === "accepted"
-                                ? "font-mono text-[10px] text-signal-green"
-                                : "font-mono text-[10px] text-mist"
-                            }
-                          >
-                            {st.toUpperCase()}
-                            {act.acked_by_name || act.acked_by
-                              ? ` · ${act.acked_by_name || act.acked_by}`
-                              : ""}
+
+                {!compact && a.rationale && <p className="text-sm text-mist">{a.rationale}</p>}
+
+                <ol className="space-y-2">
+                  {actions.map((act, idx) => {
+                    const conf = typeof act.confidence === "number" ? act.confidence : null;
+                    const st = statusOf(act);
+                    const pending = st === "pending";
+                    const busy = busyKey === `${a.id}:${act.action_type}`;
+                    return (
+                      <li key={act.action_type + act.title} className="rounded-lg border border-line bg-soft/40 px-3 py-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 text-sm text-ink">
+                            <span className="mr-1.5 font-mono text-xs text-mist">{idx + 1}.</span>
+                            {act.title}
                           </div>
-                        ) : (
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              disabled={busyKey === acceptKey || busyKey === dismissKey}
-                              onClick={() => onAck(a, act, "accepted")}
-                              className="rounded border border-signal-green/40 bg-signal-green/15 px-2 py-0.5 font-mono text-[10px] text-signal-green hover:bg-signal-green/25 disabled:opacity-50"
+                          {conf != null && (
+                            <span
+                              className="shrink-0 text-xs text-mist"
+                              title="Trigger strength: how far the live readings are past this action's threshold. 50% = just at the threshold."
                             >
-                              {busyKey === acceptKey ? "…" : "Accept"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyKey === acceptKey || busyKey === dismissKey}
-                              onClick={() => onAck(a, act, "dismissed")}
-                              className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-signal-orange/50 hover:text-signal-orange disabled:opacity-50"
-                            >
-                              {busyKey === dismissKey ? "…" : "Dismiss"}
-                            </button>
+                              <b className="font-mono text-ink">{Math.round(conf * 100)}%</b> match
+                            </span>
+                          )}
+                        </div>
+                        {typeof act.payload?.trigger === "string" && act.payload.trigger && (
+                          <p className="mt-1 text-xs text-mist">Triggered by: {act.payload.trigger}</p>
+                        )}
+                        {pendingDeadline(act) && (
+                          <p className="mt-1 text-xs font-semibold text-signal-orange">{pendingDeadline(act)}</p>
+                        )}
+                        {!compact && Array.isArray(act.payload?.steps) && act.payload.steps.length > 0 && (
+                          <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-xs text-ink">
+                            {act.payload.steps.map((s) => (
+                              <li key={s}>{s}</li>
+                            ))}
+                          </ol>
+                        )}
+                        {!compact && act.payload?.announcements && (
+                          <details className="mt-1.5 text-xs">
+                            <summary className="cursor-pointer text-accent">Announcement text ({Object.keys(act.payload.announcements).length} languages)</summary>
+                            <dl className="mt-1 space-y-1">
+                              {Object.entries(act.payload.announcements).map(([lang, msg]) => (
+                                <div key={lang}>
+                                  <dt className="font-semibold text-mist">{lang}</dt>
+                                  <dd className="text-ink">{msg}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                        )}
+                        {conf != null && (
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/60">
+                            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(conf * 100)}%` }} />
                           </div>
                         )}
-                      </div>
-                    </div>
-                  );
-                })}
+                        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                          {pending ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onAck(a, act, "dismissed")}
+                                className="btn-outline btn-sm"
+                              >
+                                Dismiss
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onAck(a, act, "accepted")}
+                                className="btn-primary btn-sm"
+                              >
+                                {busy ? <span className="spinner spinner-on-accent" aria-hidden /> : null}
+                                Accept
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              className={clsx(
+                                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                                st === "accepted" ? "bg-tint-green text-signal-green" : "bg-soft text-mist",
+                              )}
+                            >
+                              {st === "accepted" ? "✓ Accepted" : st === "dismissed" ? "Dismissed" : st}
+                              {(act.acked_by_name || act.acked_by) && (
+                                <span className="font-normal">
+                                  by {act.acked_by_name || act.acked_by}
+                                  {act.acked_at ? ` at ${timeOf(act.acked_at)}` : ""}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
-            </details>
+            </article>
           );
         })}
+
         {!visible.length && (
-          <p className="text-sm text-mist">
-            No Orange/Red alerts yet. Admin: reset demo metrics or run pipeline to populate the queue.
-          </p>
+          <Empty title="Nothing needs a decision">
+            Alerts appear here when a zone reaches High (60+) or Critical (80+).
+          </Empty>
         )}
       </div>
-    </div>
+    </section>
   );
 }

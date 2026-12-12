@@ -1,0 +1,12 @@
+# Accurate person detection (strongly recommended).
+# Without these the backend falls back to OpenCV HOG, which misses small, seated and
+# partly hidden people, and every upload result carries a warning saying so.
+#
+#   pip install -r requirements.txt -r requirements-ml.txt
+#
+# CPU-only PyTorch (smaller download) on Windows/Linux:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-ml.txt
+ultralytics>=8.3.0
+torch>=2.5.0
+torchvision>=0.20.0

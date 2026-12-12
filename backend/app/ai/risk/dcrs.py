@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from app.ai.risk.zone_metrics import crowd_gate
 from app.domain.entities.crowd import RiskBand, RiskScore, ZoneMetrics
 
 
@@ -43,10 +44,13 @@ class DCRSEngine:
         density_norm = m.density / max(capacity_density, 1e-6)
         speed_drop = 1.0 - (m.mean_speed / max(self.baseline_speed, 1e-6))
         speed_drop = _clip(speed_drop, 0.0, 1.0)
+        # Slow walking or cross-traffic is only dangerous inside a crowd. In an empty or
+        # sparse zone these signals are scaled towards 0 instead of adding risk.
+        gate = 0.0 if m.count <= 0 else crowd_gate(m.density)
         return {
             "density_norm": _clip(density_norm),
-            "speed_drop": speed_drop,
-            "opposing_flow": _clip(m.opposing_flow, 0.0, 1.0),
+            "speed_drop": round(speed_drop * gate, 4),
+            "opposing_flow": round(_clip(m.opposing_flow, 0.0, 1.0) * gate, 4),
             "group_cohesion": _clip(m.group_cohesion, 0.0, 1.0),
             "abnormal_motion": _clip(m.abnormal_motion, 0.0, 1.0),
             "exit_pressure": _clip(m.exit_pressure),

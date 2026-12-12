@@ -22,15 +22,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.perception.detector import get_person_detector
 from app.ai.perception.tracker import CentroidTracker
+from app.ai.perception.video_processor import smooth_counts
 from app.application.use_cases.evaluate_risk import EvaluateVenueRiskUseCase
 from app.core.config import settings
-from app.domain.entities.crowd import ZoneMetrics
+from app.ai.risk.zone_metrics import build_zone_metrics, density_trend_per_min
 from app.infrastructure.persistence.database import SessionLocal
 from app.infrastructure.persistence.models import (
     BatchJobModel,
     BatchVideoItemModel,
     VenueModel,
 )
+from app.infrastructure.persistence.repository import upsert_alerts
 from app.infrastructure.persistence.seed import VENUE_ID, get_demo_venue
 from app.infrastructure.persistence.twin_store import twin_store
 
@@ -97,9 +99,17 @@ def process_tagged_video_sync(
         raise ValueError(f"Video has invalid dimensions: {path.name}")
 
     detector = get_person_detector()
-    tracker = CentroidTracker(max_lost=20, iou_threshold=0.15, dist_threshold=60.0)
+    sample_gap = frame_stride / fps if fps > 0 else 0.0
+    tracker = CentroidTracker(
+        max_lost=20,
+        iou_threshold=0.15,
+        dist_threshold=60.0,
+        # sparse sampling: people move too far between samples to require 2 sightings
+        min_hits=1 if sample_gap > 0.6 else 2,
+    )
 
     counts: list[int] = []
+    count_times: list[float] = []
     frame_speeds: list[float] = []
     frame_headings: list[float] = []
     prev_centroids: dict[int, tuple[float, float, float]] = {}  # tid -> (x, y, t_sec)
@@ -121,22 +131,25 @@ def process_tagged_video_sync(
                 continue
 
             detections = detector.detect(frame)
-            active = tracker.update(detections)
+            active = tracker.update(detections, frame=frame)
 
-            # ALL detections in this video are assigned directly to its tagged zone
-            frame_count = len(active)
+            # ALL detections in this video are assigned directly to its tagged zone.
+            # Count people in view = seen now + confirmed people missed for one sample.
+            frame_count = len(tracker.present_tracks(max_gap=1))
             counts.append(frame_count)
 
             t_sec = frame_idx / fps if fps > 0 else float(frame_idx)
+            count_times.append(t_sec)
             for t in active:
                 c_x = (t.bbox[0] + t.bbox[2]) / 2.0
                 c_y = (t.bbox[1] + t.bbox[3]) / 2.0
-                if t.track_id in prev_centroids:
+                if t.track_id in prev_centroids and (t_sec - prev_centroids[t.track_id][2]) <= 1.0:
                     px, py, pt = prev_centroids[t.track_id]
                     dt = max(t_sec - pt, 1e-3)
-                    # Ground proxy: normalize by frame height (assuming ~15m vertical FOV)
+                    # px -> m from the person's own box height (adult ~1.7 m)
                     dist_px = float(np.hypot(c_x - px, c_y - py))
-                    dist_m = (dist_px / max(height, 1)) * 15.0
+                    ppm = max(float(t.bbox[3] - t.bbox[1]), 8.0) / 1.7
+                    dist_m = dist_px / ppm
                     speed = max(0.0, min(dist_m / dt, 4.0))
                     heading = float(np.arctan2(c_y - py, c_x - px))
                     frame_speeds.append(speed)
@@ -149,19 +162,32 @@ def process_tagged_video_sync(
     finally:
         cap.release()
 
+    # one-sample spikes/dips are detector noise; the zone count is the peak of the smoothed series
+    counts = smooth_counts(counts)
     peak_count = int(max(counts)) if counts else 0
+    warnings: list[str] = []
+    if detector.info.backend != "ultralytics-yolo":
+        warnings.append(
+            "Counted with the fallback OpenCV HOG detector (YOLO not installed); counts are likely too low."
+        )
+    if processed > 0 and peak_count == 0:
+        warnings.append("No people detected in any analysed frame; zone reported as empty, not as safe.")
     effective_area = max(1.0, float(zone_area_m2))
     # Requirement 4: Density = count / zone area_m2
     density = round(float(peak_count) / effective_area, 4)
 
-    mean_speed = float(np.mean(frame_speeds)) if frame_speeds else 1.0
+    # None = no speed measured (not "1.0 m/s" and not "stopped")
+    mean_speed = float(np.mean(frame_speeds)) if frame_speeds else None
     opposing = 0.0
     if len(frame_headings) >= 2:
         arr = np.asarray(frame_headings)
         R = float(np.hypot(np.mean(np.cos(arr)), np.mean(np.sin(arr))))
         opposing = float(np.clip(1.0 - R, 0.0, 1.0))
 
-    congestion = min(1.5, density / 2.5)
+    speed_for_index = mean_speed if mean_speed is not None else 1.2
+    # same definition as the single-video path: dense AND slowed down
+    congestion = float(np.clip((density / 4.0) * (1.0 - min(speed_for_index / 1.2, 1.0)), 0.0, 1.0))
+    trend = density_trend_per_min(counts, count_times, effective_area)
 
     return {
         "ok": True,
@@ -170,9 +196,12 @@ def process_tagged_video_sync(
         "density": density,
         "processed_frames": processed,
         "total_frames": total_video_frames,
-        "mean_speed": round(mean_speed, 3),
+        "mean_speed": round(mean_speed, 3) if mean_speed is not None else None,
+        "speed_samples": len(frame_speeds),
         "opposing_flow": round(opposing, 3),
         "congestion_index": round(congestion, 3),
+        "density_trend": trend,
+        "warnings": warnings,
         "abnormal_motion": 0.0,
         "error": None,
     }
@@ -338,34 +367,30 @@ async def run_batch_job(
         zid = zone_id_map.get(code)
         if not zid:
             continue
-        count = sz["count"]
-        density = sz["density"]
-        mean_speed = sz.get("mean_speed", 1.0)
-        opposing = sz.get("opposing_flow", 0.0)
-        congestion = sz.get("congestion_index", 0.0)
-        exit_pressure = min(2.0, density / 3.0 + opposing * 0.5 + congestion * 0.4)
-
-        metrics = ZoneMetrics(
-            zone_id=UUID(zid),
+        metrics = build_zone_metrics(
+            zid,
             timestamp=now,
-            count=count,
-            density=density,
-            mean_speed=mean_speed,
-            opposing_flow=opposing,
-            group_cohesion=0.0,
-            abnormal_motion=0.0,
-            exit_pressure=round(exit_pressure, 3),
-            weather_factor=0.0,
-            time_prior=0.5,
-            historical_hotspot=0.2 if code != "B" else 0.45,
-            emergency_flag=0.0,
-            forecast_surge=max(congestion, min(1.5, density / 4.0)),
+            count=sz["count"],
+            density=sz["density"],
+            mean_speed=sz.get("mean_speed"),
+            speed_samples=int(sz.get("speed_samples") or 0),
+            opposing_flow=sz.get("opposing_flow", 0.0),
+            abnormal_motion=sz.get("abnormal_motion", 0.0),
+            congestion_index=sz.get("congestion_index", 0.0),
+            density_trend=sz.get("density_trend", 0.0),
         )
         twin_store.set_zone_metrics(zid, metrics)
 
     # Evaluate venue risk across all scored zones and produce recommendations
     risk_uc = EvaluateVenueRiskUseCase()
-    risk_uc.execute(clear_alerts=True)
+    risk_result = risk_uc.execute(clear_alerts=True)
+    # Store the alerts this batch raised (they used to live only in memory)
+    try:
+        async with SessionLocal() as session:
+            await upsert_alerts(session, risk_result.get("alerts") or [])
+            await session.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("Batch job %s: could not persist alerts", batch_id)
     logger.info(
         "Batch job %s complete: %d ok, %d failed. Monitored zones updated.",
         batch_id,

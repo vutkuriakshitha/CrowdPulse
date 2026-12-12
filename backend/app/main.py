@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.api.websockets.twin import twin_ws_router
-from app.core.config import settings
+from app.core.config import check_runtime_security, settings
 from app.core.logging import setup_logging
 from app.infrastructure.persistence.database import SessionLocal, init_db
 from app.infrastructure.persistence.seed import get_demo_venue
@@ -18,10 +18,33 @@ from app.infrastructure.persistence.twin_store import twin_store
 logger = logging.getLogger(__name__)
 
 
+async def _release_interrupted_videos() -> int:
+    """A restart (or --reload) kills any analysis in flight, which left uploads stuck at
+    "processing" for ever. Mark them failed so the UI offers "Try again"."""
+    from sqlalchemy import update
+
+    from app.infrastructure.persistence.models import VideoAssetModel
+
+    async with SessionLocal() as session:
+        res = await session.execute(
+            update(VideoAssetModel)
+            .where(VideoAssetModel.status == "processing")
+            .values(status="failed", notes="Interrupted: the server restarted during analysis. Analyse it again.")
+        )
+        await session.commit()
+        n = res.rowcount or 0
+    if n:
+        logger.warning("Marked %d interrupted video analyses as failed", n)
+    return n
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     setup_logging()
+    for problem in check_runtime_security(settings):  # raises outside development
+        logger.warning("SECURITY (allowed only in development): %s", problem)
     await init_db()
+    await _release_interrupted_videos()
     # Sync runtime twin cache from DB (single source of truth for venue topology)
     async with SessionLocal() as session:
         venue = await get_demo_venue(session)

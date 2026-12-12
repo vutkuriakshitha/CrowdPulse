@@ -1,6 +1,8 @@
 import { clearSession, getToken } from "@/services/auth";
 
 export type RiskBand = "green" | "yellow" | "orange" | "red";
+/** "unmonitored" = the backend has no data for this zone yet (no score is calculated). */
+export type ZoneBand = RiskBand | "unmonitored";
 
 export type RiskContribution = {
   feature: string;
@@ -34,10 +36,21 @@ export type TwinZoneCard = {
   };
   risk: {
     dcrs: number;
-    band: RiskBand;
+    band: ZoneBand;
   };
   explanation: RiskExplanationPayload;
   forecast_density: Record<string, number>;
+  /** When the zone is forecast to reach crush-risk density and how urgent action is */
+  timing?: {
+    minutes_to_critical: number | null;
+    urgency: string;
+    act_within_min: number;
+    critical_density: number;
+    headline: string;
+  };
+  /** Set by the console: false when the backend sent a "no data" card for this zone. */
+  monitored?: boolean;
+  status?: string;
 };
 
 export type ActionStatus = "pending" | "accepted" | "dismissed" | "executed";
@@ -46,7 +59,19 @@ export type TwinAction = {
   action_type: string;
   title: string;
   priority?: number;
+  /** Trigger strength 0..1 (0.5 = just at the playbook threshold), not a probability. */
   confidence?: number;
+  /** trigger: measured condition that fired the action; model_probability: GB cross-check. */
+  payload?: {
+    trigger?: string | null;
+    model_probability?: number | null;
+    /** Step-by-step instructions for this venue type */
+    steps?: string[];
+    /** Public announcement text by language */
+    announcements?: Record<string, string>;
+    act_within_min?: number;
+    [k: string]: unknown;
+  };
   status?: ActionStatus | string;
   acked_by?: string;
   acked_by_name?: string;
@@ -62,6 +87,11 @@ export type TwinAlert = {
   actions: TwinAction[];
   rationale: string;
   queue_status?: string;
+  /** Minutes until the zone is forecast to reach crush-risk density (0 = already there). */
+  minutes_to_critical?: number | null;
+  urgency?: "immediate" | "act_soon" | "prepare" | string;
+  act_within_min?: number;
+  headline?: string;
 };
 
 export type TwinSnapshot = {
@@ -115,7 +145,7 @@ export class ApiError extends Error {
   }
 }
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 function apiUnreachableMessage(): string {
   return `Cannot reach CrowdPulse API at ${API}. Is the backend running?`;
@@ -264,7 +294,9 @@ export type HotspotRow = {
   rank: number;
   zone_code: string;
   zone_name: string;
-  historical_score: number;
+  /** Average saved DCRS / 100 for the zone; null until the zone has saved history. */
+  historical_score: number | null;
+  history_samples?: number;
   rank_score: number;
   current_density: number;
   current_dcrs: number;
@@ -294,6 +326,27 @@ export type TrendResponse = {
 
 export async function fetchHotspots() {
   return request<{ hotspots: HotspotRow[]; count: number }>("/api/v1/analytics/hotspots");
+}
+
+export type DecisionLogEntry = {
+  id: string;
+  created_at: string | null;
+  alert_id: string;
+  zone_code: string | null;
+  alert_dcrs: number;
+  alert_band: string;
+  alert_status: string;
+  action_type: string | null;
+  action_title: string | null;
+  decision: string | null;
+  operator: string | null;
+  operator_name: string | null;
+  trigger: string | null;
+};
+
+/** Saved operator decisions (accepted / dismissed / executed), newest first. */
+export async function fetchDecisionLog(limit = 50) {
+  return request<{ entries: DecisionLogEntry[]; count: number }>(`/api/v1/decisions/log?limit=${limit}`);
 }
 
 export async function fetchTrends(zone?: string) {
@@ -372,6 +425,11 @@ export type DetectionResult = {
   tracker?: string;
   empty_detections?: boolean;
   warning?: string | null;
+  /** e.g. "high: person detection agrees with the density-map cross-check" */
+  count_confidence?: string;
+  /** why density-map or person detection was chosen for this clip */
+  count_mode_reason?: string;
+  analysis_note?: string;
   summary: {
     max_count: number;
     avg_count: number;
@@ -388,6 +446,7 @@ export type DetectionResult = {
         max_count: number;
         avg_count: number;
         density: number;
+        mean_speed?: number;
       }
     >;
   };
@@ -466,11 +525,27 @@ export async function runPipeline(body?: {
   frame_stride?: number;
   max_frames?: number;
   include_twin?: boolean;
+  visible_area_m2?: number;
 }): Promise<PipelineResult> {
   return request<PipelineResult>("/api/v1/pipeline/run", {
     method: "POST",
     body: JSON.stringify(body || {}),
   }, 20 * 60 * 1000);
+}
+
+export type PipelineProgress = {
+  active: boolean;
+  filename?: string;
+  stage?: string;
+  done?: number;
+  total?: number;
+  percent?: number | null;
+  elapsed_s?: number;
+  eta_s?: number | null;
+};
+
+export async function fetchPipelineProgress(): Promise<PipelineProgress> {
+  return request<PipelineProgress>("/api/v1/pipeline/progress", undefined, 10_000);
 }
 
 export async function fetchDetections(videoId: string): Promise<{
@@ -493,7 +568,9 @@ export async function fetchDetections(videoId: string): Promise<{
 }
 
 export async function fetchDetectorStatus() {
-  return request<{ engine: string; backend: string }>("/api/v1/videos/detector/status");
+  return request<{ engine: string; backend: string; fallback_detector?: boolean; warning?: string | null }>(
+    "/api/v1/videos/detector/status",
+  );
 }
 
 export type AckResult = {

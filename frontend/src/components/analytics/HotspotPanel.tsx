@@ -2,39 +2,25 @@
 
 import { useEffect, useState } from "react";
 import { fetchHotspots, HotspotRow } from "@/services/api";
+import { Empty, RiskBadge, Skeleton } from "@/components/console/ui";
 
-function bandClass(band?: string): string {
-  if (band === "red") return "text-signal-red";
-  if (band === "orange") return "text-signal-orange";
-  if (band === "yellow") return "text-signal-yellow";
-  return "text-signal-green";
-}
-
+/** Zones ranked by combined current risk and historical pattern, from GET /analytics/hotspots. */
 export function HotspotPanel() {
-  const [rows, setRows] = useState<HotspotRow[]>([]);
+  const [rows, setRows] = useState<HotspotRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
-    const load = () => {
+    const load = () =>
       fetchHotspots()
         .then((d) => {
           if (!alive) return;
           setRows(d.hotspots || []);
           setError(null);
         })
-        .catch(() => {
-          if (!alive) return;
-          setError("Hotspots unavailable");
-          setRows([]);
-        })
-        .finally(() => {
-          if (alive) setLoading(false);
-        });
-    };
+        .catch((e) => alive && setError(e instanceof Error ? e.message : "Hotspots unavailable"));
     load();
-    const id = window.setInterval(load, 8000);
+    const id = window.setInterval(load, 15000);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -42,37 +28,55 @@ export function HotspotPanel() {
   }, []);
 
   return (
-    <div className="flex max-h-[200px] flex-col overflow-hidden">
-      <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="font-mono text-[10px] uppercase tracking-wider text-mist">Hotspot ranking</h3>
-        <span className="font-mono text-[10px] text-mist">{loading ? "…" : `${rows.length} zones`}</span>
+    <section className="panel">
+      <div className="border-b border-line px-5 py-3.5">
+        <h2 className="text-[15px] font-semibold text-ink">Hotspot ranking</h2>
+        <p className="mt-0.5 text-xs text-mist">Zones ranked by current risk and past pattern, with the suggested response</p>
       </div>
-      {error && <p className="mb-1 text-[11px] text-signal-orange">{error}</p>}
-      <div className="min-h-0 flex-1 space-y-1 overflow-auto">
-        {rows.map((r) => (
-          <div
-            key={r.zone_code}
-            className="rounded border border-line/70 bg-soft/40 px-2 py-1.5"
-            title={r.recommendation}
-          >
-            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-              <span className="text-ink/90">
-                <span className="text-mist">#{r.rank}</span> {r.zone_code} · {r.zone_name}
-              </span>
-              <span className={bandClass(r.band)}>{(r.band || "").toUpperCase()}</span>
-            </div>
-            <div className="mt-0.5 flex justify-between font-mono text-[10px] text-mist">
-              <span>hist {(r.historical_score * 100).toFixed(0)}%</span>
-              <span>
-                DCRS {r.current_dcrs.toFixed(0)} · dens {r.current_density.toFixed(1)}
-              </span>
-            </div>
-          </div>
-        ))}
-        {!loading && !rows.length && !error && (
-          <p className="text-xs text-mist">No hotspot data yet.</p>
-        )}
-      </div>
-    </div>
+      {rows === null && !error ? (
+        <div className="space-y-2 p-5">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+        </div>
+      ) : error ? (
+        <Empty title="Hotspots unavailable">{error}</Empty>
+      ) : rows && rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Zone</th>
+                <th>Current risk</th>
+                <th className="text-right">Density /m²</th>
+                <th className="text-right">Hist. score</th>
+                <th>Suggested response</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.zone_code}>
+                  <td className="font-mono text-mist">{r.rank}</td>
+                  <td>
+                    <span className="font-semibold text-ink">{r.zone_code}</span> <span className="text-mist">{r.zone_name}</span>
+                  </td>
+                  <td>
+                    <RiskBadge band={r.band} score={r.current_dcrs} size="sm" />
+                  </td>
+                  <td className="text-right font-mono">{Number(r.current_density ?? 0).toFixed(2)}</td>
+                  <td className="text-right font-mono" title={r.history_samples ? `Average of ${r.history_samples} saved risk scores` : "No saved history yet"}>
+                    {r.historical_score == null ? <span className="text-mist">—</span> : Number(r.historical_score).toFixed(2)}
+                  </td>
+                  <td className="max-w-[340px] text-sm text-ink">{r.recommendation}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty title="No hotspots yet">Hotspots appear once zones have been analysed.</Empty>
+      )}
+    </section>
   );
 }

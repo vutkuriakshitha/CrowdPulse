@@ -1,9 +1,12 @@
-"""Spatiotemporal crowd flow forecasting (TFT-style + GNN message passing).
+"""Short-horizon zone density forecaster.
 
-Production note:
-- Heavy models (Temporal Fusion Transformer / GAT) load when weights exist.
-- A calibrated statistical + graph diffusion forecaster runs by default so the
-  platform is usable without GPU checkpoints.
+This is a transparent physics-style projection, not a trained TFT or GNN model:
+
+1. Local trend: each zone continues its *measured* density trend (people/m^2 per minute),
+   damped by 0.8 per minute. No trend measured means no change is assumed.
+2. Spillover: when a zone is over its safe density, part of the excess spills into
+   neighbouring zones each minute (mass is conserved: what leaves one zone enters others).
+3. Congestion feedback: above ~3.5 p/m^2 outflow is impeded, so density keeps building.
 """
 
 from __future__ import annotations
@@ -11,7 +14,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List
 
-import numpy as np
+from app.domain.entities.crowd import ZoneMetrics
+
+SPILL_THRESHOLD = 3.5   # p/m^2 above which a zone pushes people into neighbours
+TREND_DAMPING = 0.8     # per minute: a short clip's trend fades rather than running forever
+FREE_FLOW_DENSITY = 0.5 # p/m^2: rises below this level do not add risk
+SPILL_RATE = 0.05       # share of the excess that moves per minute
+MAX_DENSITY = 8.0       # physical ceiling for standing crowds
 
 
 @dataclass
@@ -19,19 +28,26 @@ class ZoneNodeState:
     zone_id: str
     density: float
     mean_speed: float
-    outflow: float
-    inflow: float
+    outflow: float  # p/m^2 per minute leaving the zone (measured or scenario-driven)
+    inflow: float   # p/m^2 per minute entering the zone (measured or scenario-driven)
+
+
+def state_from_metrics(zid: str, m: ZoneMetrics) -> ZoneNodeState:
+    """Forecast state from measured metrics only: the observed density trend."""
+    trend = float(getattr(m, "density_trend", 0.0) or 0.0)
+    return ZoneNodeState(
+        zone_id=zid,
+        density=float(m.density),
+        mean_speed=float(m.mean_speed),
+        inflow=max(0.0, trend),
+        outflow=max(0.0, -trend),
+    )
 
 
 class ZoneGraphForecaster:
-    """Forecasts zone density/flow over multi-minute horizons.
+    """Projects zone density over multi-minute horizons (see module docstring)."""
 
-    Combines:
-    1. Autoregressive local trend (TFT-like covariate gated smoothing)
-    2. Graph diffusion across adjacency (GNN-like aggregation)
-    """
-
-    def __init__(self, adjacency: Dict[str, List[str]], alpha: float = 0.35):
+    def __init__(self, adjacency: Dict[str, List[str]], alpha: float = SPILL_RATE):
         self.adjacency = adjacency
         self.alpha = alpha
 
@@ -41,28 +57,30 @@ class ZoneGraphForecaster:
         horizons_min: List[int] | None = None,
     ) -> Dict[str, Dict[int, float]]:
         horizons_min = horizons_min or [5, 10]
-        current = {z: s.density for z, s in states.items()}
-        net_flow = {
-            z: s.inflow - s.outflow for z, s in states.items()
-        }
+        net_flow = {z: s.inflow - s.outflow for z, s in states.items()}
+        damp = 1.0
         results: Dict[str, Dict[int, float]] = {z: {} for z in states}
 
-        # iterative minute steps
-        dens = dict(current)
+        dens = {z: s.density for z, s in states.items()}
         for minute in range(1, max(horizons_min) + 1):
-            nxt: Dict[str, float] = {}
+            # damped trend (Gardner & McKenzie): extrapolating a 1-minute clip's slope
+            # linearly for 10 minutes overstates it
+            damp *= TREND_DAMPING
+            nxt = {z: d + damp * net_flow.get(z, 0.0) for z, d in dens.items()}
+            # spillover from over-threshold zones into monitored neighbours
             for z, d in dens.items():
-                neighbors = self.adjacency.get(z, [])
-                if neighbors:
-                    neigh_mean = float(np.mean([dens[n] for n in neighbors if n in dens]))
-                else:
-                    neigh_mean = d
-                # gated temporal update
-                local = d + 0.08 * net_flow.get(z, 0.0)
-                diffused = (1 - self.alpha) * local + self.alpha * neigh_mean
-                # congestion feedback: high density slows outflow -> residual accumulation
-                pressure = max(0.0, diffused - 3.5) * 0.05
-                nxt[z] = max(0.0, diffused + pressure)
+                excess = d - SPILL_THRESHOLD
+                neighbours = [n for n in self.adjacency.get(z, []) if n in dens]
+                if excess <= 0 or not neighbours:
+                    continue
+                moved = self.alpha * excess
+                nxt[z] -= moved
+                for n in neighbours:
+                    nxt[n] += moved / len(neighbours)
+            # congestion feedback: impeded outflow above the threshold
+            for z, d in nxt.items():
+                pressure = max(0.0, d - SPILL_THRESHOLD) * 0.02
+                nxt[z] = min(MAX_DENSITY, max(0.0, d + pressure))
             dens = nxt
             if minute in horizons_min:
                 for z, d in dens.items():
@@ -70,4 +88,11 @@ class ZoneGraphForecaster:
         return results
 
     def surge_feature(self, current: float, forecasted: float) -> float:
-        return max(0.0, forecasted - current)
+        """Predicted rise in density (p/m^2) above the free-walking level over the horizon.
+        0 if flat, falling, or still sparse (0.1 -> 0.4 p/m^2 is not a surge)."""
+        rise = max(0.0, forecasted - max(current, FREE_FLOW_DENSITY))
+        # A rise that still ends in a sparse crowd (e.g. 0.4 -> 1.2 p/m^2) is not a crush surge:
+        # weight it by how close the forecast gets to restricted-flow density (2 p/m^2).
+        from app.ai.risk.zone_metrics import crowd_gate
+
+        return round(rise * crowd_gate(forecasted), 4)

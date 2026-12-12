@@ -113,3 +113,56 @@ class VenueRepository:
             "adjacent": z.adjacent or [],
             "is_ingress": z.is_ingress,
         }
+
+
+def alert_explanation_payload(alert: dict) -> dict:
+    """What we store in AlertModel.explanation: ERA explanation + actions + rationale."""
+    expl = alert.get("explanation")
+    base = {"narrative": expl} if isinstance(expl, str) else dict(expl or {})
+    return {
+        **base,
+        "zone_code": alert.get("zone_code"),
+        "actions": alert.get("actions"),
+        "rationale": alert.get("rationale"),
+    }
+
+
+async def upsert_alerts(session, alerts: list[dict]) -> int:
+    """Insert or update live twin alerts in the database (caller commits).
+
+    Every alert the twin raises is stored, whichever path produced it (single video,
+    batch upload, live polling), so the decision log survives a restart.
+    """
+    from uuid import UUID
+
+    from app.infrastructure.persistence.models import AlertModel
+
+    n = 0
+    for alert in alerts:
+        try:
+            aid = UUID(str(alert["id"]))
+            zid = UUID(str(alert["zone_id"]))
+        except (KeyError, ValueError):
+            continue
+        row = await session.get(AlertModel, aid)
+        payload = alert_explanation_payload(alert)
+        status = "open" if alert.get("queue_status", "open") == "open" else str(alert.get("queue_status"))
+        if row is None:
+            session.add(
+                AlertModel(
+                    id=aid,
+                    zone_id=zid,
+                    severity=alert.get("severity") or "warning",
+                    status=status,
+                    dcrs=float(alert.get("dcrs") or 0.0),
+                    band=str(alert.get("band") or ""),
+                    explanation=payload,
+                )
+            )
+        else:
+            row.dcrs = float(alert.get("dcrs") or row.dcrs)
+            row.band = str(alert.get("band") or row.band)
+            row.severity = alert.get("severity") or row.severity
+            row.explanation = payload
+        n += 1
+    return n

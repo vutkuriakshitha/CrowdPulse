@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
+
+from app.api.deps import AuthUser, require_operator
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -170,6 +172,7 @@ def _build_live_context(body: ReportRequest) -> IncidentContext:
 async def generate_incident_report(
     body: ReportRequest | None = None,
     db: AsyncSession = Depends(get_db),
+    _: AuthUser = Depends(require_operator),
 ):
     body = body or ReportRequest()
     if body.use_live_twin:

@@ -22,6 +22,8 @@ from app.infrastructure.storage.video_storage import LocalVideoStorage
 
 logger = logging.getLogger(__name__)
 
+BUNDLED_SAMPLES_DIR = Path(__file__).resolve().parents[3] / "sample_videos"
+
 
 class PipelineRunRequest(BaseModel):
     video_id: UUID | None = None
@@ -33,6 +35,10 @@ class PipelineRunRequest(BaseModel):
     frame_stride: int = Field(default_factory=lambda: settings.demo_frame_stride, ge=1, le=60)
     max_frames: int = Field(default_factory=lambda: settings.demo_max_frames, ge=5, le=400)
     include_twin: bool = True
+    visible_area_m2: float | None = Field(
+        default=None, gt=0, le=200000,
+        description="Ground area (m2) visible to the camera; used for density in dense-crowd mode",
+    )
 
 
 class RunPipelineUseCase:
@@ -61,20 +67,17 @@ class RunPipelineUseCase:
         src = samples_dir / Path(filename).name
 
         if not src.exists():
-            # Generate synthetic crowd clip on demand for demo one-click
-            if Path(filename).name == "synthetic_crowd.mp4":
-                import sys
-
-                scripts_dir = Path(__file__).resolve().parents[3] / "scripts"
-                if str(scripts_dir) not in sys.path:
-                    sys.path.insert(0, str(scripts_dir))
-                from make_synthetic_crowd_video import main as make_video
-
-                make_video()
-            if not src.exists():
-                raise FileNotFoundError(
-                    f"Sample not found: {filename}. Place a clip in {samples_dir}"
-                )
+            # Clips shipped in the repo (backend/sample_videos/) so the sample buttons work
+            # on a fresh clone; data/ is git-ignored.
+            bundled = BUNDLED_SAMPLES_DIR / src.name
+            if bundled.exists():
+                shutil.copy2(bundled, src)
+        if not src.exists():
+            available = sorted(p.name for p in BUNDLED_SAMPLES_DIR.glob("*.mp4"))
+            raise FileNotFoundError(
+                f"Sample clip '{src.name}' is not installed. Bundled clips: {', '.join(available) or 'none'}. "
+                f"Or copy a clip into {samples_dir}."
+            )
 
         # Reuse existing registered sample with same original name if present
         existing = await self.session.execute(
@@ -152,6 +155,7 @@ class RunPipelineUseCase:
                 video.id,
                 frame_stride=req.frame_stride,
                 max_frames=req.max_frames,
+                visible_area_m2=req.visible_area_m2,
             )
             stages.append(
                 {
@@ -233,6 +237,9 @@ class RunPipelineUseCase:
                 "twin": twin,
                 "empty_detections": process.get("empty_detections"),
                 "warning": process.get("warning"),
+                "count_confidence": process.get("count_confidence"),
+                "count_mode_reason": process.get("count_mode_reason"),
+                "analysis_note": process.get("analysis_note"),
                 "annotated_url": process.get("annotated_url"),
                 "preview_url": process.get("preview_url"),
                 "flow": [

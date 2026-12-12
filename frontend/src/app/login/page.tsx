@@ -1,139 +1,229 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
+import { BAND_META, BandShape } from "@/components/console/ui";
+import styles from "./login.module.css";
+
+const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+function Logo() {
+  return (
+    <span className={styles.logo} aria-hidden>
+      <svg width="22" height="16" viewBox="0 0 48 34" fill="none">
+        <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden {...stroke}>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="M4 4l16 16" />}
+    </svg>
+  );
+}
+
+/** Small preview of the product: a venue plan with the four labelled risk bands. */
+function VenuePreview() {
+  const zones = [
+    { code: "A", name: "North concourse", band: "green" as const, score: 24, x: 0, y: 0, w: 56, h: 44 },
+    { code: "B", name: "East stand", band: "yellow" as const, score: 47, x: 58, y: 0, w: 42, h: 44 },
+    { code: "C", name: "South gate", band: "orange" as const, score: 68, x: 0, y: 46, w: 40, h: 54 },
+    { code: "D", name: "West exit", band: "red" as const, score: 84, x: 42, y: 46, w: 58, h: 54 },
+  ];
+  return (
+    <div className={styles.preview} aria-hidden>
+      <div className={styles.previewHead}>
+        <span>Live venue map</span>
+        <span className={styles.previewLive}>
+          <i /> Live
+        </span>
+      </div>
+      <div className={styles.plan}>
+        {zones.map((z) => {
+          const m = BAND_META[z.band];
+          return (
+            <div
+              key={z.code}
+              className={styles.zone}
+              style={{ left: `${z.x}%`, top: `${z.y}%`, width: `${z.w}%`, height: `${z.h}%`, background: m.tintHex, borderColor: m.hex }}
+            >
+              <div className={styles.zoneCard}>
+                <div className={styles.zoneTop}>
+                  <b>Zone {z.code}</b>
+                  <span style={{ color: m.textHex }}>{z.score}</span>
+                </div>
+                <div className={styles.zoneBand} style={{ color: m.textHex }}>
+                  <BandShape band={z.band} size={9} /> {m.label}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className={styles.previewNote}>Illustration only. Sign in to see your venue.</p>
+    </div>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
+  const userRef = useRef<HTMLInputElement>(null);
+  const passRef = useRef<HTMLInputElement>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [show, setShow] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (getToken()) {
-      router.replace("/");
-      return;
-    }
-    const id = window.requestAnimationFrame(() => setReady(true));
-    return () => window.cancelAnimationFrame(id);
+    if (getToken()) router.replace("/");
   }, [router]);
+
+  const userErr = submitted && !username.trim() ? "Enter your username" : null;
+  const passErr = submitted && !password ? "Enter your password" : null;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setSubmitted(true);
+    setApiError(null);
+    if (!username.trim()) return userRef.current?.focus();
+    if (!password) return passRef.current?.focus();
     setLoading(true);
     try {
       await login(username.trim(), password);
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed");
-    } finally {
+      setApiError(err instanceof Error ? err.message : "Sign-in failed. Please try again.");
       setLoading(false);
     }
   };
 
   return (
-    <div className="login-shell relative min-h-screen overflow-hidden">
-      <div className="login-atmosphere pointer-events-none absolute inset-0" aria-hidden />
-      <div className="pointer-events-none absolute inset-0 grid-fade opacity-[0.22]" aria-hidden />
-      <div className="fx-atmosphere" aria-hidden>
-        <span className="fx-orb fx-orb-a" />
-        <span className="fx-orb fx-orb-b" />
-        <span className="fx-orb fx-orb-c" />
-      </div>
+    <main className={styles.page}>
+      <section className={styles.formSide} aria-labelledby="login-title">
+        <div className={styles.brand}>
+          <Logo />
+          <div>
+            <div className={styles.brandName}>CrowdPulse</div>
+            <div className={styles.brandSub}>Crowd safety control room</div>
+          </div>
+        </div>
 
-      <div
-        className={`relative mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-14 transition-all duration-700 ease-out ${
-          ready ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
-        }`}
-      >
-        <header className="mb-9">
-          <p
-            className={`font-mono text-[11px] uppercase tracking-[0.28em] text-accent transition-all delay-100 duration-700 ${
-              ready ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-            }`}
-          >
-            Telangana · Venue Control
-          </p>
-          <h1
-            className={`mt-3 text-5xl font-semibold tracking-tight text-ink md:text-6xl transition-all delay-150 duration-700 ${
-              ready ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-            }`}
-          >
-            CrowdPulse
+        <div className={styles.formWrap}>
+          <h1 id="login-title" className={styles.title}>
+            Sign in
           </h1>
-          <p
-            className={`mt-4 max-w-sm text-[15px] leading-relaxed text-mist transition-all delay-200 duration-700 ${
-              ready ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-            }`}
-          >
-            Sign in to the operations console for live crowd risk and decision support.
+          <p className={styles.lead}>Use your control-room account to monitor crowd density and respond to risk alerts.</p>
+
+          <form onSubmit={onSubmit} noValidate className={styles.form}>
+            <div>
+              <label htmlFor="cp-username" className="field-label">
+                Username
+              </label>
+              <input
+                ref={userRef}
+                id="cp-username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                autoFocus
+                className={`field ${userErr ? styles.invalid : ""}`}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g. tsp.operator"
+                aria-invalid={!!userErr}
+                aria-describedby={userErr ? "cp-username-err" : undefined}
+                disabled={loading}
+              />
+              {userErr && (
+                <p id="cp-username-err" className={styles.fieldErr}>
+                  {userErr}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="cp-password" className="field-label">
+                Password
+              </label>
+              <div className={styles.passWrap}>
+                <input
+                  ref={passRef}
+                  id="cp-password"
+                  name="password"
+                  type={show ? "text" : "password"}
+                  autoComplete="current-password"
+                  className={`field ${styles.passInput} ${passErr ? styles.invalid : ""}`}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Your password"
+                  aria-invalid={!!passErr}
+                  aria-describedby={passErr ? "cp-password-err" : undefined}
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  className={styles.eye}
+                  onClick={() => setShow((s) => !s)}
+                  aria-label={show ? "Hide password" : "Show password"}
+                  aria-pressed={show}
+                >
+                  <EyeIcon off={!show} />
+                </button>
+              </div>
+              {passErr && (
+                <p id="cp-password-err" className={styles.fieldErr}>
+                  {passErr}
+                </p>
+              )}
+            </div>
+
+            <div aria-live="polite">{apiError && <p className={styles.apiErr}>{apiError}</p>}</div>
+
+            <button type="submit" className={`btn-primary ${styles.submit}`} disabled={loading}>
+              {loading ? (
+                <>
+                  <span className="spinner spinner-on-accent" aria-hidden /> Signing in…
+                </>
+              ) : (
+                "Sign in"
+              )}
+            </button>
+          </form>
+
+          <p className={styles.note}>Access is role-based: operators review alerts, administrators also manage video ingest.</p>
+        </div>
+
+        <footer className={styles.footer}>CrowdPulse · AI crowd density and stampede-risk early warning</footer>
+      </section>
+
+      <section className={styles.showcase} aria-label="About CrowdPulse">
+        <div className={styles.showcaseInner}>
+          <h2 className={styles.showTitle}>See crowd risk building up, zone by zone.</h2>
+          <p className={styles.showLead}>
+            CrowdPulse counts people in CCTV footage, measures density and movement in each zone, and explains every
+            alert before you act on it.
           </p>
-        </header>
-
-        <form
-          onSubmit={onSubmit}
-          className={`space-y-5 border-t border-line/80 pt-8 transition-all delay-300 duration-700 ${
-            ready ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-          }`}
-        >
-          <div>
-            <label htmlFor="username" className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-mist">
-              Username
-            </label>
-            <input
-              id="username"
-              name="username"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="login-input w-full border-b border-line bg-transparent px-0 py-3 text-[15px] text-ink outline-none placeholder:text-mist/40 focus:border-accent"
-              placeholder="tsp.operator"
-              required
-              autoFocus
-            />
-          </div>
-
-          <div>
-            <label htmlFor="password" className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-mist">
-              Password
-            </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="login-input w-full border-b border-line bg-transparent px-0 py-3 text-[15px] text-ink outline-none placeholder:text-mist/40 focus:border-accent"
-              placeholder="Enter password"
-              required
-            />
-          </div>
-
-          {error && (
-            <p className="font-mono text-sm text-signal-red" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="login-cta mt-2 w-full bg-accent px-4 py-3.5 text-sm font-semibold tracking-wide text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {loading ? "Authenticating…" : "Sign in"}
-          </button>
-        </form>
-
-        <footer className="mt-10 font-mono text-[11px] leading-relaxed text-mist/70">
-          <p>Authorized control-room personnel only</p>
-          <p className="mt-1">Hyderabad · Asia/Kolkata</p>
-        </footer>
-      </div>
-    </div>
+          <VenuePreview />
+          <ul className={styles.bands}>
+            {(["green", "yellow", "orange", "red"] as const).map((b) => (
+              <li key={b} style={{ color: BAND_META[b].textHex }}>
+                <BandShape band={b} size={10} />
+                <span>
+                  <b>{BAND_META[b].label}</b> {BAND_META[b].range}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    </main>
   );
 }

@@ -1,0 +1,98 @@
+/* Login — light theme only. White form side, soft teal-tinted showcase side. */
+.page {
+  color-scheme: only light;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  min-height: 100vh;
+  background: rgb(var(--c-canvas));
+  color: rgb(var(--c-ink));
+}
+
+/* ── form side ── */
+.formSide {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 32px clamp(24px, 5vw, 72px);
+  background: rgb(var(--c-panel));
+  border-right: 1px solid rgb(var(--c-line));
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.logo {
+  display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 12px;
+  background: rgb(var(--c-accent)); color: #fff;
+}
+.brandName { font-size: 16px; font-weight: 600; }
+.brandSub { font-size: 12px; color: rgb(var(--c-mist)); }
+
+.formWrap { width: 100%; max-width: 400px; margin: auto 0; padding: 48px 0; }
+.title { font-size: 32px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
+.lead { margin-top: 10px; font-size: 15px; line-height: 1.55; color: rgb(var(--c-mist)); }
+.form { display: grid; gap: 18px; margin-top: 32px; }
+.passWrap { position: relative; }
+.passInput { padding-right: 44px; }
+.eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px;
+  color: rgb(var(--c-mist)); background: transparent; border: 0; cursor: pointer;
+}
+.eye:hover { background: rgb(var(--c-soft)); color: rgb(var(--c-ink)); }
+.invalid { border-color: rgb(var(--c-red)) !important; }
+.fieldErr { margin-top: 6px; font-size: 13px; color: rgb(var(--c-red)); }
+.apiErr {
+  border: 1px solid rgb(var(--c-red) / 0.3); background: rgb(var(--c-red-tint));
+  color: rgb(var(--c-red)); border-radius: 10px; padding: 10px 12px; font-size: 14px;
+}
+.submit { width: 100%; min-height: 46px; font-size: 15px; }
+.note { margin-top: 24px; font-size: 13px; line-height: 1.5; color: rgb(var(--c-mist)); }
+.footer { font-size: 12px; color: rgb(var(--c-mist)); }
+
+/* ── showcase side ── */
+.showcase {
+  display: flex; align-items: center; justify-content: center;
+  padding: 48px clamp(24px, 5vw, 72px);
+  background:
+    radial-gradient(circle at 85% 10%, rgb(var(--c-accent) / 0.10), transparent 45%),
+    rgb(var(--c-accent-soft) / 0.55);
+}
+.showcaseInner { width: 100%; max-width: 560px; }
+.showTitle { font-size: clamp(26px, 2.6vw, 34px); line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
+.showLead { margin-top: 12px; font-size: 15px; line-height: 1.6; color: rgb(var(--c-mist)); }
+
+.preview {
+  margin-top: 28px; padding: 16px; border-radius: 16px;
+  border: 1px solid rgb(var(--c-line)); background: rgb(var(--c-panel));
+  box-shadow: 0 12px 32px rgb(15 23 42 / 0.08);
+}
+.previewHead { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.previewLive { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: rgb(var(--c-mist)); }
+.previewLive i { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--c-green)); }
+.plan {
+  position: relative; height: 240px; border-radius: 12px;
+  background-color: rgb(var(--c-canvas));
+  background-image: linear-gradient(rgb(var(--c-line)) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--c-line)) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.zone {
+  position: absolute; display: grid; place-items: center;
+  border: 1.5px solid; border-radius: 8px;
+}
+.zoneCard {
+  min-width: 104px; padding: 6px 9px; border-radius: 8px;
+  background: #fff; border: 1px solid rgb(var(--c-line)); font-size: 12px;
+}
+.zoneTop { display: flex; justify-content: space-between; gap: 8px; }
+.zoneTop span { font-family: "IBM Plex Mono", ui-monospace, monospace; font-weight: 700; }
+.zoneBand { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-weight: 600; }
+.previewNote { margin-top: 10px; font-size: 12px; color: rgb(var(--c-mist)); }
+
+.bands { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 20px; font-size: 13px; }
+.bands li { display: flex; align-items: center; gap: 6px; }
+.bands b { font-weight: 600; }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); }
+  .formSide { min-height: auto; border-right: 0; border-bottom: 1px solid rgb(var(--c-line)); }
+  .formWrap { padding: 40px 0; }
+}

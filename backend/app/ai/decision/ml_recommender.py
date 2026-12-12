@@ -1,14 +1,22 @@
-"""ML Action Recommender — Gradient Boosting multi-label action ranking.
+"""Action recommender: a transparent response playbook plus a learned ranker.
 
-Benchmark (held-out test, 3000 synthetic crowd-risk samples):
-  GradientBoosting     F1_micro=0.9983  ExactMatch=0.9907  ← selected
-  RandomForest         F1_micro=0.9974  ExactMatch=0.9853
-  HistGradientBoosting F1_micro=0.9971  ExactMatch=0.9840
+How actions are chosen
+----------------------
+1. Response playbook (PLAYBOOK below): each action lists the measured conditions that
+   trigger it, e.g. "density >= 70% of safe capacity". An action is recommended only
+   when one of its conditions is met by the live readings.
+2. Strength (shown in the UI as "match"): how far the readings are past the trigger,
+   squashed to 0..1 with a logistic curve. 50% = just at the threshold, ~90% = well past it.
+   This is NOT a probability that the action is correct, and it is never a constant 100%.
+3. Gradient Boosting model: trained on synthetic samples labelled by the same playbook.
+   Because those labels are deterministic, its probability is ~1.0 almost everywhere,
+   which is why it was showing "100% confidence". It is kept only as a cross-check
+   ("model_probability" in the action payload), not as the confidence figure.
 
 Viva line:
-"Recommendations are ranked by a Gradient Boosting multi-label classifier
-trained on multi-factor crowd risk features; safety constraints only block
-invalid actions."
+"Actions come from an auditable response playbook; each card shows which measured
+condition triggered it and how far past the threshold the zone is. A Gradient Boosting
+model trained on playbook-labelled synthetic data is reported as a consistency check."
 """
 
 from __future__ import annotations
@@ -64,6 +72,104 @@ class RankedAction:
     action_type: ActionType
     score: float
     priority: int
+    trigger: str = ""
+    model_probability: float | None = None
+
+
+# (feature, threshold, scale, human label). Scale = distance past the threshold that
+# moves strength from 50% to ~73%.
+_C = tuple[str, float, float, str]
+
+PLAYBOOK: dict[ActionType, list[list[_C]]] = {
+    ActionType.OPEN_EXIT: [
+        [("dcrs", 55, 8, "Risk score")],
+        [("density_norm", 0.7, 0.08, "Density vs safe capacity")],
+        [("exit_pressure", 0.7, 0.1, "Exit pressure")],
+    ],
+    ActionType.DEPLOY_GUARDS: [
+        [("dcrs", 50, 8, "Risk score")],
+        [("opposing_flow", 0.45, 0.08, "Counter-flow")],
+        [("density_norm", 0.65, 0.08, "Density vs safe capacity")],
+    ],
+    ActionType.REDIRECT_ZONE: [
+        [("density_norm", 0.75, 0.08, "Density vs safe capacity")],
+        [("forecast_surge", 0.5, 0.1, "Forecast density rise (p/m²)")],
+        [("historical_hotspot", 0.5, 0.1, "Historical hotspot")],
+    ],
+    ActionType.ACTIVATE_PA: [
+        [("dcrs", 45, 8, "Risk score")],
+        [("speed_drop", 0.35, 0.08, "Speed drop")],
+        [("opposing_flow", 0.4, 0.08, "Counter-flow")],
+    ],
+    ActionType.ROUTE_EVACUATION: [
+        [("exit_pressure", 0.65, 0.1, "Exit pressure")],
+        [("dcrs", 70, 6, "Risk score"), ("density_norm", 0.7, 0.08, "Density vs safe capacity")],
+    ],
+    ActionType.DEPLOY_MEDICAL: [
+        [("abnormal_motion", 0.55, 0.08, "Abnormal motion")],
+        [("dcrs", 80, 5, "Risk score")],
+        [("speed_drop", 0.6, 0.08, "Speed drop"), ("density_norm", 0.8, 0.08, "Density vs safe capacity")],
+    ],
+    ActionType.HOLD_INGRESS: [
+        [("band_code", 3, 0.5, "Risk band"), ("forecast_surge", 0.4, 0.1, "Forecast density rise (p/m²)")],
+        [("dcrs", 85, 5, "Risk score")],
+    ],
+    ActionType.CLOSE_EXIT: [
+        [("weather_factor", 0.9, 0.05, "Weather severity"),
+         ("dcrs", -40, 8, "Risk score below 40"),
+         ("density_norm", -0.3, 0.08, "Density below 30%")],
+    ],
+}
+
+
+def _logistic(x: float) -> float:
+    return float(1.0 / (1.0 + np.exp(-max(min(x, 30.0), -30.0))))
+
+
+def _fmt(name: str, v: float) -> str:
+    if name == "density_norm":
+        return f"{v * 100:.0f}%"
+    if name == "dcrs":
+        return f"{abs(v):.0f}"
+    return f"{v:.2f}"
+
+
+def playbook_strengths(values: dict[str, float]) -> dict[ActionType, tuple[float, str]]:
+    """Return {action: (strength 0..1, trigger text)} for every action whose rule fires."""
+    out: dict[ActionType, tuple[float, str]] = {}
+    for action, groups in PLAYBOOK.items():
+        best: tuple[float, str] | None = None
+        for group in groups:
+            terms = []
+            ok = True
+            for feat, thr, scale, label in group:
+                raw = float(values.get(feat, 0.0))
+                # negative threshold = "below |thr|" condition
+                v, t = (-raw, thr) if thr < 0 else (raw, thr)
+                if v < t:
+                    ok = False
+                    break
+                cmp = "<" if thr < 0 else "≥"
+                terms.append(
+                    (_logistic((v - t) / scale), f"{label} {_fmt(feat, raw)} ({cmp} {_fmt(feat, abs(thr))})")
+                )
+            if not ok or not terms:
+                continue
+            # capped below 1: a threshold rule never makes an action certain
+            strength = min(0.99, min(t[0] for t in terms))
+            text = " and ".join(t[1] for t in terms)
+            if best is None or strength > best[0]:
+                best = (strength, text)
+        if best is not None:
+            out[action] = best
+
+    # High risk but no specific trigger: baseline response set
+    dcrs = float(values.get("dcrs", 0.0))
+    if not out and dcrs >= 60:
+        s = min(0.99, _logistic((dcrs - 60) / 8))
+        for a in (ActionType.OPEN_EXIT, ActionType.DEPLOY_GUARDS, ActionType.ACTIVATE_PA):
+            out[a] = (s, f"Risk score {dcrs:.0f} (≥ 60), no single dominant factor")
+    return out
 
 
 def _band_code(band: str) -> float:
@@ -197,7 +303,9 @@ class GradientBoostingActionRecommender:
 
     def status(self) -> dict:
         return {
-            "algorithm": "GradientBoostingClassifier",
+            "algorithm": "Response playbook + GradientBoostingClassifier cross-check",
+            "training_data": "synthetic samples labelled by the playbook (not real incidents)",
+            "confidence_meaning": "strength past the trigger threshold; 0.5 = at threshold",
             "wrapper": "MultiOutputClassifier",
             "fitted": self._fitted,
             "n_actions": len(ACTION_ORDER),
@@ -261,13 +369,27 @@ class GradientBoostingActionRecommender:
         threshold: float = 0.45,
         top_k: int = 6,
     ) -> list[RankedAction]:
-        scores = self.predict_scores(dcrs=dcrs, band=band, features=features)
+        """Playbook decides and grades; the GB probability is attached as a cross-check."""
+        values = dict(features)
+        values["dcrs"] = float(dcrs)
+        values["band_code"] = _band_code(band)
+        fired = playbook_strengths(values)
+        try:
+            model_p = self.predict_scores(dcrs=dcrs, band=band, features=features)
+        except Exception:  # noqa: BLE001
+            model_p = {}
         ranked = [
-            RankedAction(action_type=a, score=s, priority=0)
-            for a, s in scores.items()
-            if s >= threshold
+            RankedAction(
+                action_type=a,
+                score=round(strength, 3),
+                priority=0,
+                trigger=text,
+                model_probability=(round(model_p[a], 3) if a in model_p else None),
+            )
+            for a, (strength, text) in fired.items()
         ]
-        ranked.sort(key=lambda r: r.score, reverse=True)
+        # strongest trigger first; equal strength falls back to the playbook's action order
+        ranked.sort(key=lambda r: (-r.score, ACTION_ORDER.index(r.action_type)))
         ranked = ranked[:top_k]
         for i, r in enumerate(ranked):
             r.priority = i + 1

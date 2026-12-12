@@ -1,30 +1,44 @@
 /** @type {import('tailwindcss').Config} */
+// CrowdPulse uses ONE light theme. Every colour is a CSS variable (RGB triplet) defined in globals.css.
+// There is deliberately no dark theme, no `darkMode` setting and no theme toggle.
+const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 module.exports = {
   content: ["./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {
-        ink: "#0f2a3d",
-        soft: "#dff0f6",
-        panel: "#f7fcff",
-        line: "#9ec4d8",
-        mist: "#4a6678",
-        canvas: "#c8e8f0",
+        canvas: v("canvas"),
+        panel: v("panel"),
+        soft: v("soft"),
+        line: v("line"),
+        ink: v("ink"),
+        mist: v("mist"),
+        accent: v("accent"),
+        "accent-soft": v("accent-soft"),
+        "on-accent": v("on-accent"),
         signal: {
-          green: "#12a454",
-          yellow: "#e0a100",
-          orange: "#f06a12",
-          red: "#e11d2e",
+          green: v("green"),
+          yellow: v("yellow"),
+          orange: v("orange"),
+          red: v("red"),
+          none: v("none"),
         },
-        accent: "#0b7fd4",
-        teal: "#00a896",
-        amber: "#f5a524",
-        coral: "#ff6b4a",
-        sky: "#38bdf8",
+        tint: {
+          green: v("green-tint"),
+          yellow: v("yellow-tint"),
+          orange: v("orange-tint"),
+          red: v("red-tint"),
+          none: v("none-tint"),
+        },
       },
       fontFamily: {
-        sans: ["IBM Plex Sans", "Segoe UI", "sans-serif"],
-        mono: ["IBM Plex Mono", "Consolas", "monospace"],
+        sans: ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Mono", "ui-monospace", "Consolas", "monospace"],
+      },
+      boxShadow: {
+        card: "0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03)",
+        pop: "0 12px 32px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.06)",
       },
     },
   },
