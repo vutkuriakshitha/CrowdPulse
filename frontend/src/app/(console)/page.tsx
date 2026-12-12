@@ -67,7 +67,7 @@ function StatusBanner() {
 }
 
 export default function OverviewPage() {
-  const { snap, venue, loading, peakZone, maxRisk, monitoredCount, peopleInView, openAlerts, mapFlash, proof, bands, onAlertAcked } =
+  const { snap, loading, peakZone, maxRisk, monitoredCount, peopleInView, openAlerts, mapFlash, proof, bands, onAlertAcked } =
     useConsole();
   const zones = snap?.zones ?? [];
   const [sel, setSel] = useState<string | null>(null);
@@ -110,7 +110,7 @@ export default function OverviewPage() {
         <PipelineSteps steps={steps} />
       </Section>
 
-      <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Key figures">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Key figures">
         <Kpi
           label={proof ? "People in the analysed video" : "People in monitored zones"}
           value={loading && !snap ? "—" : peopleInView.toLocaleString()}
@@ -136,12 +136,6 @@ export default function OverviewPage() {
           tone={openAlerts ? "orange" : undefined}
           sub={openAlerts ? "alerts with pending actions" : "queue is clear"}
           icon={<Icon name="bell" size={16} />}
-        />
-        <Kpi
-          label="Zones monitored"
-          value={`${monitoredCount}/${zones.length || venue?.zones?.length || 0}`}
-          sub={`${venue?.cameras?.length ?? 0} cameras registered`}
-          icon={<Icon name="layers" size={16} />}
         />
       </section>
 
