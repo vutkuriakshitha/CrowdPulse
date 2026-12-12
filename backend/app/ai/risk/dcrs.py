@@ -44,16 +44,18 @@ class DCRSEngine:
         density_norm = m.density / max(capacity_density, 1e-6)
         speed_drop = 1.0 - (m.mean_speed / max(self.baseline_speed, 1e-6))
         speed_drop = _clip(speed_drop, 0.0, 1.0)
-        # Slow walking or cross-traffic is only dangerous inside a crowd. In an empty or
-        # sparse zone these signals are scaled towards 0 instead of adding risk.
+        # Slow walking, cross-traffic, jerky motion and exit pressure are only dangerous inside
+        # a crowd. In an empty or sparse zone these signals are scaled towards 0 instead of
+        # adding risk. The forecast surge is NOT gated: an empty zone that is about to fill
+        # must still raise an early warning.
         gate = 0.0 if m.count <= 0 else crowd_gate(m.density)
         return {
             "density_norm": _clip(density_norm),
             "speed_drop": round(speed_drop * gate, 4),
             "opposing_flow": round(_clip(m.opposing_flow, 0.0, 1.0) * gate, 4),
             "group_cohesion": _clip(m.group_cohesion, 0.0, 1.0),
-            "abnormal_motion": _clip(m.abnormal_motion, 0.0, 1.0),
-            "exit_pressure": _clip(m.exit_pressure),
+            "abnormal_motion": round(_clip(m.abnormal_motion, 0.0, 1.0) * gate, 4),
+            "exit_pressure": round(_clip(m.exit_pressure) * gate, 4),
             "weather_factor": _clip(m.weather_factor, 0.0, 1.0),
             "time_prior": _clip(m.time_prior, 0.0, 1.0),
             "historical_hotspot": _clip(m.historical_hotspot, 0.0, 1.0),

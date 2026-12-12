@@ -233,6 +233,7 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
                     <thead>
                       <tr>
                         <th>Zone</th>
+                        <th className="text-right">If nothing changes</th>
                         <th>Predicted risk</th>
                         <th className="text-right">Density /m²</th>
                         <th>Exits in use</th>
@@ -242,6 +243,7 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
                       {(result.zone_risks || []).map((z) => (
                         <tr key={z.zone_code}>
                           <td className="font-semibold text-ink">Zone {z.zone_code}</td>
+                          <td className="text-right font-mono text-mist">{typeof z.before === "number" ? z.before.toFixed(0) : "—"}</td>
                           <td>
                             <RiskBadge band={toBand(z.band) === "none" ? bandOfScore(z.dcrs) : z.band} score={z.dcrs} size="sm" />
                           </td>
@@ -255,6 +257,41 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
                 {(result.congested_zones || []).length > 0 && (
                   <p className="mt-2 text-xs text-mist">Congested: {(result.congested_zones || []).map((c) => `Zone ${c}`).join(", ")}</p>
                 )}
+              </div>
+            )}
+
+            {(result.options || []).length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold text-ink">What to do: each response tested</h3>
+                <p className="mb-2 mt-0.5 text-xs text-mist">
+                  The scenario was simulated again with each response. Lowest resulting risk first.
+                </p>
+                <ol className="space-y-2">
+                  {(result.options || []).map((o, i) => {
+                    const band = toBand(o.band) === "none" ? bandOfScore(o.peak) : toBand(o.band);
+                    const drop = peak != null ? peak - o.peak : null;
+                    return (
+                      <li
+                        key={o.title}
+                        className={clsx(
+                          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm",
+                          i === 0 ? "border-accent bg-accent-soft" : "border-line bg-soft/40",
+                        )}
+                      >
+                        <span className="min-w-0 text-ink">
+                          <span className="mr-1.5 font-mono text-xs text-mist">{i + 1}.</span>
+                          {o.title}
+                          {i === 0 && <span className="ml-2 text-xs font-semibold text-accent">Best option</span>}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2 text-xs text-mist">
+                          highest risk Zone {o.zone}
+                          <RiskBadge band={band} score={o.peak} size="sm" />
+                          {drop != null && drop > 0.05 && <span className="font-mono text-signal-green">−{drop.toFixed(1)}</span>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
             )}
 

@@ -30,7 +30,7 @@ export default function DetectionPage() {
 
   const s = (det?.summary || {}) as Record<string, unknown>;
   const zs = useMemo(
-    () => (s.zone_summary || {}) as Record<string, { name: string; latest_count: number; max_count: number; avg_count: number; density: number; mean_speed?: number }>,
+    () => (s.zone_summary || {}) as Record<string, { name: string; latest_count: number; count_at_busiest?: number; max_count: number; avg_count: number; density: number; mean_speed?: number }>,
     [s.zone_summary],
   );
   const num = (k: string) => (typeof s[k] === "number" ? (s[k] as number) : null);
@@ -92,12 +92,12 @@ export default function DetectionPage() {
           {err && <p className="mt-3 text-xs text-signal-orange">{err}</p>}
         </Section>
 
-        <Section title="Zone-wise detection" hint="Counts per zone across the clip" className="xl:col-span-8" flush>
+        <Section title="Zone-wise detection" hint="The first column adds up to the peak count; each zone's own peak can be at a different moment" className="xl:col-span-8" flush>
           {Object.keys(zs).length ? (
             <div className="overflow-x-auto">
               <table className="data-table">
                 <thead>
-                  <tr><th>Zone</th><th className="text-right">Latest</th><th className="text-right">Peak</th><th className="text-right">Avg</th><th className="text-right">Density</th><th>Risk</th></tr>
+                  <tr><th>Zone</th><th className="text-right" title="People in this zone at the moment the whole video was busiest. These add up to the peak count.">At busiest moment</th><th className="text-right">Latest</th><th className="text-right" title="This zone's own highest count, at any moment. Do not add these up: people walking between zones are counted in each.">Zone's own peak</th><th className="text-right">Avg</th><th className="text-right">Density</th><th>Risk</th></tr>
                 </thead>
                 <tbody>
                   {Object.entries(zs).map(([code, z]) => {
@@ -105,6 +105,7 @@ export default function DetectionPage() {
                     return (
                       <tr key={code}>
                         <td><span className="font-medium text-ink">{code}</span> <span className="text-mist">{z.name}</span></td>
+                        <td className="text-right font-mono font-semibold text-ink">{z.count_at_busiest ?? "—"}</td>
                         <td className="text-right font-mono">{z.latest_count}</td>
                         <td className="text-right font-mono">{z.max_count}</td>
                         <td className="text-right font-mono">{z.avg_count?.toFixed(0)}</td>

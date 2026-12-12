@@ -117,5 +117,7 @@ class SimulationResult(BaseModel):
     recommended_actions: list[DecisionAction]
     narrative: str
     zone_risks: list[dict[str, Any]] = []
+    # Tested responses: {title, peak, band, zone}, lowest resulting peak first.
+    options: list[dict[str, Any]] = []
     simulation_id: Optional[str] = None
     generated_at: Optional[float] = None
