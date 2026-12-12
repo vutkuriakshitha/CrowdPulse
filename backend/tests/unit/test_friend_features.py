@@ -30,25 +30,83 @@ def _load_demo_twin(density: float = 3.2):
             mean_speed=0.6, speed_samples=10, opposing_flow=0.2))
 
 
-def test_what_if_tests_each_response_and_sorts_best_first():
+def _sim():
+    return WhatIfSimulator(ZoneGraphForecaster(twin_store.adjacency()), DCRSEngine())
+
+
+def _meta_with_exits(exits: dict[str, list[str]]):
+    meta = {zid: dict(m) for zid, m in twin_store.zone_meta_by_id().items()}
+    for m in meta.values():
+        m["exits"] = exits.get(m["code"], [])
+    return meta
+
+
+def test_what_if_without_any_change_predicts_the_same_with_and_without():
+    """No hidden multipliers: an empty scenario must give identical 'with' and 'without'."""
     _load_demo_twin()
-    sim = WhatIfSimulator(ZoneGraphForecaster(twin_store.adjacency()), DCRSEngine())
-    res = sim.run(
-        scenario=SimulationScenario(name="close A gates", close_exits=["Gate-A", "Gate-B"], horizon_minutes=10),
-        base_metrics=twin_store.metrics,
-        zone_meta=twin_store.zone_meta_by_id(),
-    )
-    assert res.predicted_peak_dcrs > res.baseline_peak_dcrs
-    titles = [o["title"] for o in res.options]
-    assert "Hold new entries" in titles
-    assert any(t.startswith("Open a backup exit") for t in titles)
-    assert any(t.startswith("Move 1 in 4 people") for t in titles)
-    assert "Do all of these together" in titles
-    peaks = [o["peak"] for o in res.options]
-    assert peaks == sorted(peaks)
-    # every tested response is no worse than doing nothing about the scenario
-    assert all(p <= res.predicted_peak_dcrs + 0.01 for p in peaks)
-    assert all("before" in z for z in res.zone_risks)
+    res = _sim().run(scenario=SimulationScenario(name="trend"), base_metrics=twin_store.metrics,
+                     zone_meta=twin_store.zone_meta_by_id())
+    assert res.dcrs_delta == 0
+    assert all(z["dcrs"] == z["before"] for z in res.zone_risks)
+    twin_store.reset_all_to_no_data()
+
+
+def test_extra_arrivals_add_exactly_that_many_people():
+    _load_demo_twin()
+    meta = twin_store.zone_meta_by_id()
+    a = next(m for m in meta.values() if m["code"] == "A")
+    sc = SimulationScenario(name="bus", extra_people=300, extra_zone="A", horizon_minutes=10)
+    res = _sim().run(scenario=sc, base_metrics=twin_store.metrics, zone_meta=meta)
+    base = _sim().run(scenario=SimulationScenario(name="x"), base_metrics=twin_store.metrics, zone_meta=meta)
+    za = next(z for z in res.zone_risks if z["zone_code"] == "A")
+    zb = next(z for z in base.zone_risks if z["zone_code"] == "A")
+    assert a["code"] == "A"
+    # Zone A is above 3.5 p/m2, so part of the new crowd spills into neighbours; across the
+    # whole venue the 300 people are all still there (plus rounding / congestion feedback)
+    added = sum(z["people_predicted"] for z in res.zone_risks) - sum(z["people_predicted"] for z in base.zone_risks)
+    assert 290 <= added <= 330, added
+    assert za["dcrs"] > za["before"]
+    twin_store.reset_all_to_no_data()
+
+
+def test_closing_an_exit_changes_clear_time_not_hidden_multipliers():
+    _load_demo_twin()
+    meta = _meta_with_exits({"B": ["East gate", "West gate"], "C": ["East gate"]})
+    widths = {"East gate": 3.0, "West gate": 3.0}
+    sc = SimulationScenario(name="close east", close_exits=["East gate"])
+    res = _sim().run(scenario=sc, base_metrics=twin_store.metrics, zone_meta=meta, exit_widths=widths)
+    zb = next(z for z in res.zone_risks if z["zone_code"] == "B")
+    zc = next(z for z in res.zone_risks if z["zone_code"] == "C")
+    assert zb["clear_min"] == pytest.approx(2 * zb["clear_min_before"], abs=0.11)
+    assert zc["clear_min"] is None and zc["exits_effective"] == []
+    assert any("Zone C has no open exit" in w for w in res.warnings)
+    # density is not inflated by a fixed factor just because an exit closed
+    assert all(z["forecast_density"] == pytest.approx(
+        next(b for b in res.zone_risks if b["zone_code"] == z["zone_code"])["forecast_density"]) for z in res.zone_risks)
+    # no placeholder "actions"
+    assert all((a.payload or {}).get("exit", "x") is not None for a in res.recommended_actions)
+    twin_store.reset_all_to_no_data()
+
+
+def test_no_width_means_no_clear_time_guess():
+    _load_demo_twin()
+    meta = _meta_with_exits({"B": ["Gate 1"]})
+    res = _sim().run(scenario=SimulationScenario(name="x"), base_metrics=twin_store.metrics, zone_meta=meta)
+    assert next(z for z in res.zone_risks if z["zone_code"] == "B")["clear_min"] is None
+    twin_store.reset_all_to_no_data()
+
+
+def test_hold_entries_stops_a_measured_rise_in_entry_zones():
+    _load_demo_twin()
+    meta = twin_store.zone_meta_by_id()
+    zid_a = next(z for z, m in meta.items() if m["code"] == "A")
+    twin_store.metrics[zid_a].density_trend = 0.3  # filling at 0.3 p/m2 per minute
+    base = _sim().run(scenario=SimulationScenario(name="x"), base_metrics=twin_store.metrics, zone_meta=meta)
+    held = _sim().run(scenario=SimulationScenario(name="h", hold_ingress=True),
+                      base_metrics=twin_store.metrics, zone_meta=meta)
+    da = next(z for z in base.zone_risks if z["zone_code"] == "A")["forecast_density"]
+    ha = next(z for z in held.zone_risks if z["zone_code"] == "A")["forecast_density"]
+    assert ha < da
     twin_store.reset_all_to_no_data()
 
 
@@ -139,3 +197,37 @@ def test_zone_counts_add_up_to_people_seen_at_once():
     # nobody in any zone: nothing invented
     empty = {k: {"count_at_busiest": 0} for k in "AB"}
     assert ProcessVideoUseCase._zone_counts_at_once(empty, 3) == {"A": 0, "B": 0}
+
+
+def test_what_if_api_rejects_exits_the_venue_does_not_have(client):
+    from app.infrastructure.persistence.twin_store import twin_store as ts
+
+    _load_demo_twin()
+    h = _auth(client, "tsp.operator", "Operator@TS2026")
+    r = client.post("/api/v1/simulation/what-if", headers=h, json={"name": "x", "close_exits": ["Gate-C"]})
+    assert r.status_code == 422 and "not set for this venue" in r.json()["detail"]
+    r = client.post("/api/v1/simulation/what-if", headers=h, json={"name": "x", "extra_people": 50})
+    assert r.status_code == 422
+    r = client.post("/api/v1/simulation/what-if", headers=h, json={"name": "x", "extra_people": 50, "extra_zone": "a"})
+    assert r.status_code == 200, r.text
+    assert "options" in r.json() and "warnings" in r.json()
+    ts.reset_all_to_no_data()
+
+
+def test_admin_sets_exits_and_widths(client):
+    admin = _auth(client, "tsp.admin", "Admin@TS2026")
+    venue = client.get("/api/v1/venues/demo", headers=admin).json()
+    assert all(z["exits"] == [] for z in venue["zones"])  # sample temple: no invented gates
+    z = venue["zones"][1]
+    body = {"zones": [{"id": z["id"], "name": z["name"], "area_m2": z["area_m2"], "capacity": z["capacity"],
+                       "exits": ["North gate", " North gate ", "Side door"], "is_ingress": True}],
+            "exit_widths": {"North gate": 4, "Side door": 1.2}}
+    saved = client.patch("/api/v1/venues/demo", json=body, headers=admin).json()
+    zz = next(x for x in saved["zones"] if x["id"] == z["id"])
+    assert zz["exits"] == ["North gate", "Side door"] and zz["is_ingress"] is True
+    assert saved["exit_widths"] == {"North gate": 4.0, "Side door": 1.2}
+    # removing the exits drops their widths too
+    body["zones"][0].update(exits=[], is_ingress=z["is_ingress"])
+    body["exit_widths"] = {}
+    saved = client.patch("/api/v1/venues/demo", json=body, headers=admin).json()
+    assert saved["exit_widths"] == {}

@@ -118,6 +118,8 @@ export type Venue = {
   name: string;
   timezone: string;
   location?: string;
+  /** Clear width of each exit in metres, as entered in Settings. */
+  exit_widths?: Record<string, number>;
   zones: Array<{
     id: string;
     code: string;
@@ -125,6 +127,8 @@ export type Venue = {
     area_m2: number;
     capacity: number;
     exits: string[];
+    adjacent?: string[];
+    is_ingress?: boolean;
   }>;
   cameras: Camera[];
 };
@@ -231,7 +235,8 @@ export type VenueUpdate = {
   name?: string;
   location?: string;
   timezone?: string;
-  zones?: Array<{ id: string; name: string; area_m2: number; capacity: number }>;
+  zones?: Array<{ id: string; name: string; area_m2: number; capacity: number; exits?: string[]; is_ingress?: boolean }>;
+  exit_widths?: Record<string, number>;
   cameras?: Array<{ id: string; is_active: boolean }>;
 };
 
@@ -248,14 +253,20 @@ export async function updateProfile(body: ProfileUpdate): Promise<AuthUser> {
 
 export type WhatIfZoneRisk = {
   zone_code: string;
-  /** Risk in the same horizon if the scenario does not happen. */
+  people_now?: number;
+  /** People expected in the zone at the end of the look-ahead, with the change applied. */
+  people_predicted?: number;
+  density_now?: number;
+  forecast_density?: number;
+  /** Risk at the end of the look-ahead if nothing changes. */
   before?: number;
+  /** Risk at the end of the look-ahead with the change applied. */
   dcrs: number;
   band?: string;
-  density?: number;
-  exit_pressure?: number;
-  forecast_density?: number;
   exits_effective?: string[];
+  /** Minutes to clear the zone through its open exits (null when exit widths are not set). */
+  clear_min?: number | null;
+  clear_min_before?: number | null;
 };
 
 export type WhatIfOption = { title: string; peak: number; band?: string; zone: string };
@@ -269,19 +280,22 @@ export type WhatIfResult = {
   zone_risks?: WhatIfZoneRisk[];
   /** Each response re-simulated: the highest zone risk it leads to, best first. */
   options?: WhatIfOption[];
+  warnings?: string[];
   recommended_actions?: TwinAction[];
   simulation_id?: string;
   persisted?: boolean;
 };
 
-export async function runWhatIf(body: {
+export type WhatIfScenario = {
   name: string;
   close_exits?: string[];
-  rainfall_mm_h?: number;
-  vip_zone?: string | null;
+  extra_people?: number;
+  extra_zone?: string | null;
   hold_ingress?: boolean;
   horizon_minutes?: number;
-}): Promise<WhatIfResult> {
+};
+
+export async function runWhatIf(body: WhatIfScenario): Promise<WhatIfResult> {
   return request<WhatIfResult>("/api/v1/simulation/what-if", {
     method: "POST",
     body: JSON.stringify(body),

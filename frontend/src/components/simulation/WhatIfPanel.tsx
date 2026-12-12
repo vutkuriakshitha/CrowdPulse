@@ -1,91 +1,73 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ApiError, runWhatIf, WhatIfResult } from "@/services/api";
+import { ApiError, runWhatIf, TwinZoneCard, Venue, WhatIfResult, WhatIfScenario } from "@/services/api";
 import { BAND_META, Empty, Notice, RiskBadge, bandOfScore, toBand } from "@/components/console/ui";
 
-const EXIT_OPTIONS = ["", "Gate-A", "Gate-B", "Gate-C", "Gate-D", "Gate-E"];
-const ZONE_OPTIONS = ["", "A", "B", "C", "D"];
 const HORIZONS = [5, 10];
 
+/** Clear time for display: whole minutes are what a steward can act on. */
+const fmtClear = (m: number | null | undefined, people?: number) =>
+  m == null ? "—" : people === 0 ? "empty" : m < 1 ? "<1 min" : `${Math.round(m)} min`;
+
 type Props = {
-  exits?: string[];
-  zoneCodes?: string[];
+  venue: Venue | null;
+  /** Live zone cards: which zones have measured data and how many people are in them now. */
+  zones: TwinZoneCard[];
 };
 
-export function WhatIfPanel({ exits, zoneCodes }: Props) {
-  const exitChoices = useMemo(() => {
-    const fromVenue = (exits || []).filter(Boolean);
-    if (fromVenue.length) return ["", ...Array.from(new Set(fromVenue))];
-    return EXIT_OPTIONS;
-  }, [exits]);
+type Preset = { key: string; label: string; hint: string; scenario: Omit<WhatIfScenario, "horizon_minutes"> };
 
-  const zoneChoices = useMemo(() => {
-    const fromVenue = (zoneCodes || []).filter(Boolean);
-    if (fromVenue.length) return ["", ...fromVenue];
-    return ZONE_OPTIONS;
-  }, [zoneCodes]);
+/**
+ * What-if on the live twin. Every option on this page comes from the analysed video
+ * (people, density, trend) or from the venue settings (zones, exits, widths, entry zones).
+ * Gate options only appear when real exits are set for the venue.
+ */
+export function WhatIfPanel({ venue, zones }: Props) {
+  const venueZones = venue?.zones || [];
+  const exits = useMemo(() => Array.from(new Set(venueZones.flatMap((z) => z.exits || []))), [venueZones]);
+  const entryZones = venueZones.filter((z) => z.is_ingress).map((z) => z.code);
+  const measured = zones.filter((z) => z.monitored !== false && z.metrics && z.risk?.band !== "unmonitored");
+  const busiest = [...measured].sort((a, b) => (b.metrics.count || 0) - (a.metrics.count || 0))[0];
 
-  const [closeExit, setCloseExit] = useState("Gate-C");
-  const [rain, setRain] = useState(0);
-  const [vip, setVip] = useState("");
-  const [holdIngress, setHoldIngress] = useState(false);
   const [horizon, setHorizon] = useState(10);
+  const [closed, setClosed] = useState<string[]>([]);
+  const [extraPeople, setExtraPeople] = useState(0);
+  const [extraZone, setExtraZone] = useState("");
+  const [hold, setHold] = useState(false);
   const [result, setResult] = useState<WhatIfResult | null>(null);
+  const [ran, setRan] = useState<WhatIfScenario | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const onRun = async (preset?: "gate-c" | "rain" | "vip") => {
-    let nextExit = closeExit;
-    let nextRain = rain;
-    let nextVip = vip;
-    let nextHold = holdIngress;
+  // Quick scenarios are built from this venue and this video, never fixed names.
+  const presets: Preset[] = [{ key: "trend", label: "Trend continues", hint: "No change, measured trend only", scenario: { name: "Trend continues" } }];
+  if (busiest && busiest.metrics.count > 0) {
+    presets.push({
+      key: "double",
+      label: `Crowd doubles in Zone ${busiest.zone.code}`,
+      hint: `${busiest.metrics.count} more people arrive`,
+      scenario: { name: `Crowd doubles in Zone ${busiest.zone.code}`, extra_people: busiest.metrics.count, extra_zone: busiest.zone.code },
+    });
+  }
+  const busiestExit = busiest?.zone.exits?.[0] || exits[0];
+  if (busiestExit) {
+    presets.push({ key: "exit", label: `Close ${busiestExit}`, hint: "Exit blocked", scenario: { name: `Close ${busiestExit}`, close_exits: [busiestExit] } });
+  }
 
-    if (preset === "gate-c") {
-      nextExit = "Gate-C";
-      nextRain = 0;
-      nextVip = "";
-      nextHold = false;
-      setCloseExit("Gate-C");
-      setRain(0);
-      setVip("");
-      setHoldIngress(false);
-    } else if (preset === "rain") {
-      nextExit = "";
-      nextRain = 20;
-      nextVip = "";
-      setCloseExit("");
-      setRain(20);
-      setVip("");
-    } else if (preset === "vip") {
-      nextExit = "";
-      nextRain = 0;
-      nextVip = "B";
-      setCloseExit("");
-      setRain(0);
-      setVip("B");
-    }
-
+  const run = async (sc: Omit<WhatIfScenario, "horizon_minutes">) => {
+    const body: WhatIfScenario = { horizon_minutes: horizon, ...sc };
+    setClosed(sc.close_exits || []);
+    setExtraPeople(sc.extra_people || 0);
+    setExtraZone(sc.extra_zone || "");
+    setHold(!!sc.hold_ingress);
     setLoading(true);
     setError(null);
     try {
-      const data = await runWhatIf({
-        name:
-          preset === "gate-c"
-            ? "Close Gate-C"
-            : preset === "rain"
-              ? "Heavy rainfall"
-              : preset === "vip"
-                ? "VIP ingress Zone B"
-                : "Ops what-if",
-        close_exits: nextExit ? [nextExit] : [],
-        rainfall_mm_h: nextRain,
-        vip_zone: nextVip || null,
-        hold_ingress: nextHold,
-        horizon_minutes: horizon,
-      });
-      setResult(data);
+      setResult(await runWhatIf(body));
+      setRan(body);
     } catch (e) {
       setResult(null);
       setError(e instanceof ApiError ? e.message : "Simulation API unavailable");
@@ -94,199 +76,225 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
     }
   };
 
-  const delta = result?.dcrs_delta;
-  const rising = typeof delta === "number" && delta > 0.05;
+  const custom = () =>
+    run({
+      name: "Custom scenario",
+      close_exits: closed,
+      extra_people: extraPeople > 0 ? extraPeople : 0,
+      extra_zone: extraPeople > 0 ? extraZone || null : null,
+      hold_ingress: hold,
+    });
+
+  const changedInput = !!ran && ((ran.close_exits || []).length > 0 || (ran.extra_people || 0) > 0 || !!ran.hold_ingress);
+  // Show "if nothing changes" next to "with change" only when they actually differ: no repeated numbers.
+  const changed = changedInput && (result?.zone_risks || []).some((z) => typeof z.before === "number" && Math.abs(z.before - z.dcrs) >= 0.5);
   const base = result?.baseline_peak_dcrs ?? null;
   const peak = result?.predicted_peak_dcrs ?? null;
-
-  const presetBtn = (key: "gate-c" | "rain" | "vip", label: string, hint: string) => (
-    <button
-      type="button"
-      onClick={() => onRun(key)}
-      disabled={loading}
-      className="rounded-xl border border-line bg-panel px-3 py-2.5 text-left transition-colors hover:border-accent/60 hover:bg-accent-soft/40 disabled:opacity-50"
-    >
-      <div className="text-sm font-semibold text-ink">{label}</div>
-      <div className="mt-0.5 text-xs text-mist">{hint}</div>
-    </button>
-  );
+  const delta = result?.dcrs_delta ?? 0;
+  const hasWidths = (result?.zone_risks || []).some((z) => z.clear_min != null || z.clear_min_before != null);
+  const closing = (ran?.close_exits || []).length > 0;
+  const noData = measured.length === 0;
 
   return (
     <div className="grid gap-6 xl:grid-cols-12">
       <section className="panel xl:col-span-5">
         <div className="border-b border-line px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-ink">Build a scenario</h2>
-          <p className="mt-0.5 text-xs text-mist">Change conditions and predict risk {horizon} minutes ahead from the live state.</p>
+          <p className="mt-0.5 text-xs text-mist">
+            Starts from the people and trend measured in the analysed video, for {venue?.name || "this venue"}.
+          </p>
         </div>
         <div className="space-y-5 p-5">
+          {noData && <Notice tone="warning">No zone has measured data yet. Analyse a video first.</Notice>}
+
           <div>
             <div className="field-label">Quick scenarios</div>
             <div className="grid gap-2 sm:grid-cols-3">
-              {presetBtn("gate-c", "Close Gate-C", "Exit blocked")}
-              {presetBtn("rain", "Heavy rain", "20 mm/h")}
-              {presetBtn("vip", "VIP in Zone B", "Extra ingress")}
-            </div>
-          </div>
-
-          <div>
-            <label className="field-label" htmlFor="wi-exit">Close an exit</label>
-            <select id="wi-exit" className="field" value={closeExit} onChange={(e) => setCloseExit(e.target.value)}>
-              {exitChoices.map((e) => (
-                <option key={e || "none"} value={e}>
-                  {e || "None (keep all exits open)"}
-                </option>
+              {presets.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => run(p.scenario)}
+                  disabled={loading || noData}
+                  className="rounded-xl border border-line bg-panel px-3 py-2.5 text-left transition-colors hover:border-accent/60 hover:bg-accent-soft/40 disabled:opacity-50"
+                >
+                  <div className="text-sm font-semibold text-ink">{p.label}</div>
+                  <div className="mt-0.5 text-xs text-mist">{p.hint}</div>
+                </button>
               ))}
-            </select>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <fieldset>
+            <legend className="field-label">Close exits</legend>
+            {exits.length ? (
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {exits.map((e) => (
+                  <label key={e} className="flex items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[rgb(var(--c-accent))]"
+                      checked={closed.includes(e)}
+                      onChange={(ev) => setClosed(ev.target.checked ? [...closed, e] : closed.filter((x) => x !== e))}
+                    />
+                    {e}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-mist">
+                No exits are set for this venue, so exit scenarios are hidden. A video cannot show where gates are. If the
+                place has gates, add them with their widths in <Link href="/settings" className="font-medium text-accent hover:underline">Settings</Link>.
+              </p>
+            )}
+          </fieldset>
+
+          <div className="grid grid-cols-[1fr_1fr] gap-3">
             <div>
-              <label className="field-label" htmlFor="wi-rain">Rainfall (mm/h)</label>
-              <input id="wi-rain" type="number" min={0} max={80} className="field" value={rain} onChange={(e) => setRain(Number(e.target.value))} />
+              <label className="field-label" htmlFor="wi-extra">More people arrive</label>
+              <input id="wi-extra" type="number" min={0} max={100000} step={10} className="field" value={extraPeople}
+                onChange={(e) => setExtraPeople(Math.max(0, Number(e.target.value) || 0))} />
             </div>
             <div>
-              <label className="field-label" htmlFor="wi-h">Look ahead</label>
-              <select id="wi-h" className="field" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))}>
-                {HORIZONS.map((h) => (
-                  <option key={h} value={h}>
-                    {h} minutes
-                  </option>
+              <label className="field-label" htmlFor="wi-zone">Into zone</label>
+              <select id="wi-zone" className="field" value={extraZone} onChange={(e) => setExtraZone(e.target.value)}>
+                <option value="">Choose a zone</option>
+                {venueZones.map((z) => (
+                  <option key={z.code} value={z.code}>Zone {z.code} · {z.name}</option>
                 ))}
               </select>
             </div>
           </div>
 
+          {entryZones.length > 0 && (
+            <label className="flex items-center gap-2.5 text-sm text-ink">
+              <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--c-accent))]" />
+              Hold new entries at the entry {entryZones.length > 1 ? "zones" : "zone"} ({entryZones.map((c) => `Zone ${c}`).join(", ")})
+            </label>
+          )}
+
           <div>
-            <label className="field-label" htmlFor="wi-vip">VIP movement into</label>
-            <select id="wi-vip" className="field" value={vip} onChange={(e) => setVip(e.target.value)}>
-              {zoneChoices.map((z) => (
-                <option key={z || "none"} value={z}>
-                  {z ? `Zone ${z}` : "None"}
-                </option>
+            <label className="field-label" htmlFor="wi-h">Look ahead</label>
+            <select id="wi-h" className="field" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))}>
+              {HORIZONS.map((h) => (
+                <option key={h} value={h}>{h} minutes</option>
               ))}
             </select>
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm text-ink">
-            <input
-              type="checkbox"
-              checked={holdIngress}
-              onChange={(e) => setHoldIngress(e.target.checked)}
-              className="h-4 w-4 rounded border-line accent-[rgb(15,118,110)]"
-            />
-            Hold ingress at entry zones
-          </label>
-
-          <button type="button" onClick={() => onRun()} disabled={loading} className="btn-primary w-full">
-            {loading ? (
-              <>
-                <span className="spinner spinner-on-accent" aria-hidden /> Simulating…
-              </>
-            ) : (
-              `Predict the next ${horizon} minutes`
-            )}
+          <button type="button" onClick={custom} disabled={loading || noData || (extraPeople > 0 && !extraZone)} className="btn-primary w-full">
+            {loading ? (<><span className="spinner spinner-on-accent" aria-hidden /> Predicting…</>) : `Predict the next ${horizon} minutes`}
           </button>
+          {extraPeople > 0 && !extraZone && <p className="text-xs text-mist">Choose the zone the extra people arrive in.</p>}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
       </section>
 
       <section className="panel xl:col-span-7">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-ink">Predicted outcome</h2>
-          <p className="mt-0.5 text-xs text-mist">Compared with the live situation (baseline)</p>
+          <h2 className="text-[15px] font-semibold text-ink">Predicted outcome{ran ? `: ${ran.name}` : ""}</h2>
+          <p className="mt-0.5 text-xs text-mist">Highest zone risk score (0-100) in {ran?.horizon_minutes ?? horizon} minutes</p>
         </div>
         {!result ? (
-          <Empty title={loading ? "Running the simulation…" : "No scenario run yet"}>
-            Pick a quick scenario or set your own conditions, then press Predict.
+          <Empty title={loading ? "Running the prediction…" : "No scenario run yet"}>
+            Pick a quick scenario or set your own, then press Predict.
           </Empty>
         ) : (
           <div className="space-y-6 p-5">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-line bg-soft/50 p-4">
-                <div className="text-xs text-mist">Live peak (baseline)</div>
-                <div className="mt-1 font-mono text-3xl font-semibold text-ink">{base != null ? base.toFixed(0) : "—"}</div>
-                <div className="mt-2">{base != null && <RiskBadge band={bandOfScore(base)} size="sm" />}</div>
-              </div>
-              <div className={clsx("rounded-xl border p-4", peak != null ? BAND_META[bandOfScore(peak)].tint : "bg-soft/50", peak != null ? BAND_META[bandOfScore(peak)].border : "border-line")}>
-                <div className="text-xs text-mist">Predicted peak</div>
-                <div className={clsx("mt-1 font-mono text-3xl font-semibold", peak != null ? BAND_META[bandOfScore(peak)].text : "text-ink")}>
-                  {peak != null ? peak.toFixed(0) : "—"}
+            <div className={clsx("grid gap-3", changed ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
+              {changed && base != null && (
+                <div className="rounded-xl border border-line bg-soft/50 p-4">
+                  <div className="text-xs text-mist">If nothing changes</div>
+                  <div className="mt-1 font-mono text-3xl font-semibold text-ink">{base.toFixed(0)}</div>
+                  <div className="mt-2"><RiskBadge band={bandOfScore(base)} size="sm" /></div>
                 </div>
-                <div className="mt-2">{peak != null && <RiskBadge band={bandOfScore(peak)} size="sm" />}</div>
-              </div>
-              <div className="rounded-xl border border-line bg-soft/50 p-4">
-                <div className="text-xs text-mist">Change</div>
-                <div className={clsx("mt-1 font-mono text-3xl font-semibold", rising ? "text-signal-orange" : "text-signal-green")}>
-                  {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)}` : "—"}
+              )}
+              {peak != null && (
+                <div className={clsx("rounded-xl border p-4", BAND_META[bandOfScore(peak)].tint, BAND_META[bandOfScore(peak)].border)}>
+                  <div className="text-xs text-mist">{changed ? "With this change" : changedInput ? "Risk score (this change does not move it)" : "If the measured trend continues"}</div>
+                  <div className={clsx("mt-1 font-mono text-3xl font-semibold", BAND_META[bandOfScore(peak)].text)}>
+                    {peak.toFixed(0)}
+                    {changed && Math.abs(delta) >= 0.5 && (
+                      <span className="ml-2 text-base font-medium">({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(0)})</span>
+                    )}
+                  </div>
+                  <div className="mt-2"><RiskBadge band={bandOfScore(peak)} size="sm" /></div>
                 </div>
-                <div className="mt-2 text-xs text-mist">{rising ? "risk goes up" : "no increase"}</div>
-              </div>
+              )}
             </div>
 
-            {result.narrative && <p className="text-sm leading-relaxed text-ink">{result.narrative}</p>}
+            {changedInput && !changed && closing && (
+              <p className="text-sm text-mist">
+                Closing an exit does not add people, so the risk score stays the same. Its effect is on how long the zone takes to empty, shown
+                {hasWidths ? " in the clear-time columns below." : " once exit widths are set in Settings."}
+              </p>
+            )}
+
+            {(result.warnings || []).map((w) => (
+              <Notice key={w} tone="warning">{w}</Notice>
+            ))}
 
             {(result.zone_risks || []).length > 0 && (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-ink">Zone by zone</h3>
-                <div className="overflow-hidden rounded-xl border border-line">
+                <div className="overflow-x-auto rounded-xl border border-line">
                   <table className="data-table">
                     <thead>
                       <tr>
                         <th>Zone</th>
-                        <th className="text-right">If nothing changes</th>
-                        <th>Predicted risk</th>
-                        <th className="text-right">Density /m²</th>
-                        <th>Exits in use</th>
+                        <th className="text-right">People now</th>
+                        <th className="text-right">In {ran?.horizon_minutes} min</th>
+                        {changed && <th className="text-right">Risk, no change</th>}
+                        <th>{changed ? "Risk, with change" : "Risk"}</th>
+                        {hasWidths && closing && <th className="text-right">Clear, all exits</th>}
+                        {hasWidths && <th className="text-right">{closing ? "Clear, exits left" : "Time to clear"}</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {(result.zone_risks || []).map((z) => (
                         <tr key={z.zone_code}>
-                          <td className="font-semibold text-ink">Zone {z.zone_code}</td>
-                          <td className="text-right font-mono text-mist">{typeof z.before === "number" ? z.before.toFixed(0) : "—"}</td>
-                          <td>
-                            <RiskBadge band={toBand(z.band) === "none" ? bandOfScore(z.dcrs) : z.band} score={z.dcrs} size="sm" />
-                          </td>
-                          <td className="text-right font-mono">{z.forecast_density != null ? Number(z.forecast_density).toFixed(2) : z.density != null ? Number(z.density).toFixed(2) : "—"}</td>
-                          <td className="text-xs text-mist">{(z.exits_effective || []).join(", ") || "—"}</td>
+                          <td className="whitespace-nowrap font-semibold text-ink">Zone {z.zone_code}</td>
+                          <td className="text-right font-mono">{z.people_now ?? "—"}</td>
+                          <td className="text-right font-mono">{z.people_predicted ?? "—"}</td>
+                          {changed && (
+                            <td className="text-right font-mono text-mist">
+                              {typeof z.before === "number" && Math.abs(z.before - z.dcrs) >= 0.5 ? z.before.toFixed(0) : <span className="font-sans text-xs">unchanged</span>}
+                            </td>
+                          )}
+                          <td><RiskBadge band={toBand(z.band) === "none" ? bandOfScore(z.dcrs) : z.band} score={z.dcrs} size="sm" /></td>
+                          {hasWidths && closing && <td className="whitespace-nowrap text-right text-mist">{fmtClear(z.clear_min_before, z.people_predicted)}</td>}
+                          {hasWidths && (
+                            <td className="whitespace-nowrap text-right">
+                              {z.clear_min != null ? fmtClear(z.clear_min, z.people_predicted) : (z.exits_effective || []).length === 0 && closing ? "no exit" : "—"}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                {(result.congested_zones || []).length > 0 && (
-                  <p className="mt-2 text-xs text-mist">Congested: {(result.congested_zones || []).map((c) => `Zone ${c}`).join(", ")}</p>
-                )}
               </div>
             )}
 
             {(result.options || []).length > 0 && (
               <div>
                 <h3 className="text-sm font-semibold text-ink">What to do: each response tested</h3>
-                <p className="mb-2 mt-0.5 text-xs text-mist">
-                  The scenario was simulated again with each response. Lowest resulting risk first.
-                </p>
+                <p className="mb-2 mt-0.5 text-xs text-mist">The same prediction was run again with each response. Lowest resulting risk first.</p>
                 <ol className="space-y-2">
                   {(result.options || []).map((o, i) => {
                     const band = toBand(o.band) === "none" ? bandOfScore(o.peak) : toBand(o.band);
-                    const drop = peak != null ? peak - o.peak : null;
+                    const drop = peak != null ? peak - o.peak : 0;
                     return (
-                      <li
-                        key={o.title}
-                        className={clsx(
-                          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm",
-                          i === 0 ? "border-accent bg-accent-soft" : "border-line bg-soft/40",
-                        )}
-                      >
+                      <li key={o.title} className={clsx("flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm",
+                        i === 0 && drop >= 0.5 ? "border-accent bg-accent-soft" : "border-line bg-soft/40")}>
                         <span className="min-w-0 text-ink">
                           <span className="mr-1.5 font-mono text-xs text-mist">{i + 1}.</span>
                           {o.title}
-                          {i === 0 && <span className="ml-2 text-xs font-semibold text-accent">Best option</span>}
                         </span>
                         <span className="flex shrink-0 items-center gap-2 text-xs text-mist">
                           highest risk Zone {o.zone}
                           <RiskBadge band={band} score={o.peak} size="sm" />
-                          {drop != null && drop > 0.05 && <span className="font-mono text-signal-green">−{drop.toFixed(1)}</span>}
+                          {drop >= 0.5 ? <span className="font-mono text-signal-green">−{drop.toFixed(0)}</span> : <span>no improvement</span>}
                         </span>
                       </li>
                     );
@@ -297,24 +305,27 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
 
             {(result.recommended_actions || []).length > 0 && (
               <div>
-                <h3 className="mb-2 text-sm font-semibold text-ink">Recommended actions for this scenario</h3>
-                <ol className="space-y-2">
-                  {(result.recommended_actions || []).slice(0, 6).map((a, i) => (
-                    <li key={`${a.action_type}-${i}`} className="flex items-start justify-between gap-3 rounded-lg border border-line bg-soft/40 px-3 py-2.5 text-sm text-ink">
-                      <span>
-                        <span className="mr-1.5 font-mono text-xs text-mist">{i + 1}.</span>
-                        {a.title}
-                      </span>
-                      {typeof a.confidence === "number" && (
-                        <span className="shrink-0 text-xs text-mist" title="Trigger strength: how far the readings are past this action's threshold. 50% = just at the threshold.">
-                          <b className="font-mono text-ink">{Math.round(a.confidence * 100)}%</b> match
-                        </span>
-                      )}
-                    </li>
+                <h3 className="mb-2 text-sm font-semibold text-ink">Standard actions for zones at High or Critical</h3>
+                <ul className="space-y-2">
+                  {(result.recommended_actions || []).map((a, i) => (
+                    <li key={`${a.action_type}-${i}`} className="rounded-lg border border-line bg-soft/40 px-3 py-2.5 text-sm text-ink">{a.title}</li>
                   ))}
-                </ol>
+                </ul>
               </div>
             )}
+
+            <details className="rounded-xl border border-line bg-soft/40 px-4 py-3 text-xs text-mist">
+              <summary className="cursor-pointer text-sm font-medium text-ink">How this is predicted</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-4">
+                <li>Starts from the people, density and trend measured in the analysed video, per zone.</li>
+                <li>The measured trend continues, weakening by 20% each minute (a short clip&apos;s trend is not projected at full strength).</li>
+                <li>Above 3.5 people/m², 5% of the excess moves into neighbouring zones each minute.</li>
+                <li>&quot;More people arrive&quot; adds exactly that many people, evenly over the look-ahead.</li>
+                <li>&quot;Hold new entries&quot; stops any measured rise in the entry zones.</li>
+                <li>A closed exit reduces how fast people can leave that zone in proportion to the exits lost. Clear time uses the UK Green Guide planning rate of 82 people per metre of exit width per minute, and is shown only when widths are set.</li>
+                <li>The risk score is the DCRS formula with hand-set weights, not a trained model.</li>
+              </ul>
+            </details>
           </div>
         )}
       </section>

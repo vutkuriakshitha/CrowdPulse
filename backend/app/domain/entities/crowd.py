@@ -100,12 +100,15 @@ class DecisionBundle(BaseModel):
 
 
 class SimulationScenario(BaseModel):
+    """What the operator changes. Exits must be ones configured for the venue (Settings)."""
+
     name: str
     close_exits: list[str] = []
-    rainfall_mm_h: float = 0.0
-    vip_zone: Optional[str] = None
+    # N more people arriving into one zone, spread evenly over the horizon
+    extra_people: int = Field(0, ge=0, le=100_000)
+    extra_zone: Optional[str] = None
     hold_ingress: bool = False
-    horizon_minutes: int = 10
+    horizon_minutes: int = Field(10, ge=1, le=30)
 
 
 class SimulationResult(BaseModel):
@@ -119,5 +122,6 @@ class SimulationResult(BaseModel):
     zone_risks: list[dict[str, Any]] = []
     # Tested responses: {title, peak, band, zone}, lowest resulting peak first.
     options: list[dict[str, Any]] = []
+    warnings: list[str] = []
     simulation_id: Optional[str] = None
     generated_at: Optional[float] = None

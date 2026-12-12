@@ -32,6 +32,11 @@ class EvaluateVenueRiskUseCase:
         actions = []
 
         for a in bundle.actions:
+            p = a.payload or {}
+            # "No adjacent exit with data" / "no adjacent zone" are notes, not things to do:
+            # do not show them as actions with a match score.
+            if ("exit" in p and p.get("exit") is None) or ("to" in p and p.get("to") is None):
+                continue
             d = a.model_dump(mode="json")
             d.setdefault("status", "pending")
             actions.append(d)

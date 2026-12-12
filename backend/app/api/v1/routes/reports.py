@@ -32,7 +32,7 @@ class ReportRequest(BaseModel):
 
 
 def _build_live_context(body: ReportRequest) -> IncidentContext:
-    venue_name = body.venue_name or twin_store.venue.get("name") or "Aether Arena"
+    venue_name = body.venue_name or twin_store.venue.get("name") or "Venue"
     event_name = body.event_name or f"{venue_name} — Crowd Operations Log"
 
     # Zone cards from latest risks

@@ -18,14 +18,22 @@ def _zid(code: str) -> UUID:
 
 VENUE_ID = uuid5(NAMESPACE_DNS, "crowdpulse.venue.aether")
 
+# Default venue: a generic temple layout, clearly labelled as a sample. Zone areas are
+# placeholders the administrator replaces with the real site's figures in Settings. No exits are
+# set: a video cannot show where gates are, so gate scenarios stay hidden until real exits
+# (and their widths) are entered for the actual place.
+SAMPLE_VENUE_NAME = "Sample temple layout (edit in Settings)"
+OLD_DEMO_VENUE_NAME = "Aether Arena"
+OLD_DEMO_ZONE_NAMES = {"A": "North Concourse", "B": "Central Bowl", "C": "East Corridor", "D": "South Plaza"}
+
 DEMO_ZONES = [
     {
         "id": _zid("A"),
         "code": "A",
-        "name": "North Concourse",
+        "name": "Entry queue",
         "area_m2": 250.0,
         "capacity": 800,
-        "exits": ["Gate-A", "Gate-B"],
+        "exits": [],
         "adjacent": ["B", "C"],
         "is_ingress": True,
         "polygon": [[0, 0], [40, 0], [40, 20], [0, 20]],
@@ -33,10 +41,10 @@ DEMO_ZONES = [
     {
         "id": _zid("B"),
         "code": "B",
-        "name": "Central Bowl",
+        "name": "Main hall",
         "area_m2": 400.0,
         "capacity": 1600,
-        "exits": ["Gate-B", "Gate-C"],
+        "exits": [],
         "adjacent": ["A", "C", "D"],
         "is_ingress": False,
         "polygon": [[40, 0], [90, 0], [90, 30], [40, 30]],
@@ -44,10 +52,10 @@ DEMO_ZONES = [
     {
         "id": _zid("C"),
         "code": "C",
-        "name": "East Corridor",
+        "name": "Inner corridor",
         "area_m2": 180.0,
         "capacity": 500,
-        "exits": ["Gate-C"],
+        "exits": [],
         "adjacent": ["A", "B", "D"],
         "is_ingress": False,
         "polygon": [[90, 0], [120, 0], [120, 25], [90, 25]],
@@ -55,10 +63,10 @@ DEMO_ZONES = [
     {
         "id": _zid("D"),
         "code": "D",
-        "name": "South Plaza",
+        "name": "Outer courtyard",
         "area_m2": 300.0,
         "capacity": 900,
-        "exits": ["Gate-D", "Gate-E"],
+        "exits": [],
         "adjacent": ["B", "C"],
         "is_ingress": True,
         "polygon": [[40, 30], [100, 30], [100, 55], [40, 55]],
@@ -154,7 +162,7 @@ async def seed_demo_venue_if_empty(session: AsyncSession) -> bool:
 
     venue = VenueModel(
         id=VENUE_ID,
-        name="Aether Arena",
+        name=SAMPLE_VENUE_NAME,
         timezone="Asia/Kolkata",
         boundary={"type": "Polygon", "coordinates": [[[0, 0], [120, 0], [120, 55], [0, 55], [0, 0]]]},
     )
@@ -189,6 +197,25 @@ async def seed_demo_venue_if_empty(session: AsyncSession) -> bool:
             )
         )
 
+    await session.commit()
+    return True
+
+
+async def upgrade_untouched_old_demo_venue(session: AsyncSession) -> bool:
+    """Databases created before Dec 2026 hold the made-up "Aether Arena" with invented gates.
+    If nobody has edited it (same name and zone names), switch it to the sample temple layout
+    with no gates. A venue an administrator has renamed or edited is left alone."""
+    venue = await get_demo_venue(session)
+    if not venue or venue.name != OLD_DEMO_VENUE_NAME:
+        return False
+    if any(OLD_DEMO_ZONE_NAMES.get(z.code) != z.name for z in venue.zones):
+        return False
+    new = {z["code"]: z for z in DEMO_ZONES}
+    venue.name = SAMPLE_VENUE_NAME
+    for z in venue.zones:
+        if z.code in new:
+            z.name = new[z.code]["name"]
+            z.exits = []
     await session.commit()
     return True
 

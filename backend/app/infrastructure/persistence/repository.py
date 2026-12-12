@@ -18,6 +18,7 @@ def venue_to_dict(venue: VenueModel, *, include_cameras: bool = True) -> dict:
         "name": venue.name,
         "timezone": venue.timezone,
         "location": (venue.boundary or {}).get("location", ""),
+        "exit_widths": (venue.boundary or {}).get("exit_widths", {}),
         "boundary": venue.boundary or {},
         "created_at": venue.created_at.isoformat() if venue.created_at else None,
         "zones": [

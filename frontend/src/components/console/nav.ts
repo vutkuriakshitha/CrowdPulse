@@ -14,7 +14,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/risk", label: "Risk & Decisions", icon: "risk", title: "Risk & Decisions", description: "Why each zone scores what it does, and what to do about it" },
       { href: "/upload", label: "Video Upload", icon: "upload", title: "Video Upload", description: "Ingest CCTV clips and run the analysis pipeline" },
-      { href: "/simulation", label: "What-If Simulation", icon: "simulation", title: "What-If Simulation", description: "Test exit closures, weather and VIP movement before they happen" },
+      { href: "/simulation", label: "What-If Simulation", icon: "simulation", title: "What-If Simulation", description: "Predict the next minutes from the analysed video: more arrivals, held entries or closed exits" },
     ],
   },
   {

@@ -16,6 +16,11 @@ from app.infrastructure.persistence.seed import DEMO_CAMERAS, DEMO_ZONES, VENUE_
 from app.infrastructure.persistence.twin_store import twin_store
 
 
+# This test venue has gates on purpose (the default sample venue has none): it checks how
+# exit recommendations pick a gate across zones.
+TEST_EXITS = {"A": ["Gate-A", "Gate-B"], "B": ["Gate-B", "Gate-C"], "C": ["Gate-C"], "D": ["Gate-D", "Gate-E"]}
+
+
 @pytest.fixture(autouse=True)
 def setup_venue():
     demo_venue = {
@@ -28,7 +33,7 @@ def setup_venue():
                 "name": z["name"],
                 "area_m2": z["area_m2"],
                 "capacity": z["capacity"],
-                "exits": z["exits"],
+                "exits": TEST_EXITS[z["code"]],
                 "adjacent": z["adjacent"],
                 "is_ingress": z["is_ingress"],
                 "polygon": z["polygon"],

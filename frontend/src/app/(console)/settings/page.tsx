@@ -117,17 +117,24 @@ function ProfileForm() {
 
 // Number inputs are kept as text while typing so they can be cleared and retyped.
 type VenueDraft = Omit<VenueUpdate, "zones" | "cameras"> & {
-  zones: Array<{ id: string; code: string; name: string; area_m2: string; capacity: string }>;
+  zones: Array<{ id: string; code: string; name: string; area_m2: string; capacity: string; exits: string; is_ingress: boolean }>;
   cameras: Array<{ id: string; code: string; is_active: boolean }>;
+  widths: Record<string, string>;
 };
+
+const splitExits = (s: string) => Array.from(new Set(s.split(",").map((x) => x.trim()).filter(Boolean)));
 
 function toDraft(venue: Venue): VenueDraft {
   return {
     name: venue.name,
     location: venue.location || "",
     timezone: venue.timezone,
-    zones: venue.zones.map((z) => ({ id: z.id, code: z.code, name: z.name, area_m2: String(z.area_m2), capacity: String(z.capacity) })),
+    zones: venue.zones.map((z) => ({
+      id: z.id, code: z.code, name: z.name, area_m2: String(z.area_m2), capacity: String(z.capacity),
+      exits: (z.exits || []).join(", "), is_ingress: !!z.is_ingress,
+    })),
     cameras: venue.cameras.map((c) => ({ id: c.id, code: c.code, is_active: c.is_active })),
+    widths: Object.fromEntries(Object.entries(venue.exit_widths || {}).map(([k, v]) => [k, String(v)])),
   };
 }
 
@@ -140,8 +147,14 @@ function VenueForm({ venue }: { venue: Venue }) {
         name: v.name,
         location: v.location,
         timezone: v.timezone,
-        zones: v.zones.map((z) => ({ id: z.id, name: z.name, area_m2: Number(z.area_m2), capacity: Number(z.capacity) })),
+        zones: v.zones.map((z) => ({
+          id: z.id, name: z.name, area_m2: Number(z.area_m2), capacity: Number(z.capacity),
+          exits: splitExits(z.exits), is_ingress: z.is_ingress,
+        })),
         cameras: v.cameras.map((c) => ({ id: c.id, is_active: c.is_active })),
+        exit_widths: Object.fromEntries(
+          Object.entries(v.widths).filter(([, w]) => Number(w) > 0).map(([k, w]) => [k, Number(w)]),
+        ),
       }),
     );
   });
@@ -172,19 +185,54 @@ function VenueForm({ venue }: { venue: Venue }) {
           <div className="space-y-3">
             <h3 className="font-semibold text-ink">Zones</h3>
             {v.zones.map((z, i) => (
-              <div key={z.id} className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_8rem_8rem]">
-                <Field label={`Zone ${z.code} name`} className="col-span-2 sm:col-span-1">
-                  <input className="field w-full" required maxLength={120} value={z.name} onChange={(e) => setZone(i, { name: e.target.value })} />
-                </Field>
-                <Field label="Area (m²)">
-                  <input className="field w-full" type="number" required min={1} step="any" value={z.area_m2} onChange={(e) => setZone(i, { area_m2: e.target.value })} />
-                </Field>
-                <Field label="Capacity">
-                  <input className="field w-full" type="number" required min={1} step={1} value={z.capacity} onChange={(e) => setZone(i, { capacity: e.target.value })} />
-                </Field>
+              <div key={z.id} className="space-y-2 border-b border-line pb-3 last:border-0">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_8rem_8rem]">
+                  <Field label={`Zone ${z.code} name`} className="col-span-2 sm:col-span-1">
+                    <input className="field w-full" required maxLength={120} value={z.name} onChange={(e) => setZone(i, { name: e.target.value })} />
+                  </Field>
+                  <Field label="Area (m²)">
+                    <input className="field w-full" type="number" required min={1} step="any" value={z.area_m2} onChange={(e) => setZone(i, { area_m2: e.target.value })} />
+                  </Field>
+                  <Field label="Capacity">
+                    <input className="field w-full" type="number" required min={1} step={1} value={z.capacity} onChange={(e) => setZone(i, { capacity: e.target.value })} />
+                  </Field>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <Field label="Exits from this zone (comma separated, leave empty if none)">
+                    <input className="field w-full" maxLength={300} placeholder="For example: North gate, Temple exit 2" value={z.exits} onChange={(e) => setZone(i, { exits: e.target.value })} />
+                  </Field>
+                  <label className="flex items-center gap-2 pb-2.5 text-sm text-ink">
+                    <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--c-accent))]" checked={z.is_ingress} onChange={(e) => setZone(i, { is_ingress: e.target.checked })} />
+                    Entry zone
+                  </label>
+                </div>
               </div>
             ))}
           </div>
+
+          {(() => {
+            const all = Array.from(new Set(v.zones.flatMap((z) => splitExits(z.exits))));
+            return (
+              <div className="space-y-2">
+                <h3 className="font-semibold text-ink">Exit widths</h3>
+                {all.length ? (
+                  <>
+                    <p className="text-xs text-mist">Clear width in metres. Used only to estimate how long a zone takes to empty (Green Guide rate, 82 people per metre per minute). Leave empty if you do not know it.</p>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {all.map((e) => (
+                        <Field key={e} label={e}>
+                          <input className="field w-full" type="number" min={0.1} max={100} step="any" placeholder="metres" value={v.widths[e] ?? ""}
+                            onChange={(ev) => f.change({ ...v, widths: { ...v.widths, [e]: ev.target.value } })} />
+                        </Field>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-mist">No exits set. Exit scenarios stay hidden on the What-If page until you add the real exits above.</p>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="space-y-2">
             <h3 className="font-semibold text-ink">Cameras</h3>
