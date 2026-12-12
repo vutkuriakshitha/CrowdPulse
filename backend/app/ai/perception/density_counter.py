@@ -176,7 +176,8 @@ def resolve_weights(name: str | None = None) -> str:
 
 @lru_cache(maxsize=3)
 def _cached_counter(weights: str) -> DensityCounter:
-    return DensityCounter(weights=weights)
+    side = settings.density_max_side_extreme if weights == "QNRF" else settings.density_max_side
+    return DensityCounter(weights=weights, max_side=side)
 
 
 def get_density_counter(weights: str | None = None) -> DensityCounter:

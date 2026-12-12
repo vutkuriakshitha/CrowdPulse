@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     yolo_model_name: str = "yolov8n.pt"
     yolo_imgsz: int = 640
     yolo_imgsz_auto: bool = True        # use the frame's own size (640..yolo_imgsz_max)
-    yolo_imgsz_max: int = 1280
+    yolo_imgsz_max: int = 960
     yolo_conf: float = 0.22
     yolo_iou: float = 0.45
     # Tiled detection for wide / dense crowd shots: auto | on | off
@@ -69,7 +69,11 @@ class Settings(BaseSettings):
     # Dense-crowd counting (density map) -- used when person detection cannot resolve individuals
     count_mode: str = "auto"            # auto | detect | density
     density_weights: str = "auto"       # auto (SHA; QNRF for extreme crowds) | QNRF | SHA | SHB
-    density_max_side: int = 1536
+    # DM-Count input size. 768 px measured best on the crowded-square clip (MAE 3.3 vs 3.9 at
+    # 1280) and is ~2.8x faster; packed crowds (QNRF weights) keep 1280 for their tiny heads.
+    density_max_side: int = 768
+    density_max_side_extreme: int = 1280
+    density_time_budget_s: float = 12.0  # CPU seconds spent on density maps per clip
     density_switch_count: int = 150     # auto: switch to density mode above this estimated count
     static_filter_max_conf: float = 0.65
     warm_models_on_startup: bool = True

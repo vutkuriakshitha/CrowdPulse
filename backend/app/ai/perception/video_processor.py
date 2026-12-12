@@ -192,7 +192,10 @@ def ensure_opencv_readable(path: Path) -> Path:
     return dest
 
 
-DENSITY_CPU_MAX_FRAMES = 30  # density-map frames per clip when no GPU is available
+DENSITY_TRACK_MAX_FRAMES = 60  # samples tracked by the detector in density mode
+DENSITY_MIN_KEYS, DENSITY_MAX_KEYS = 3, 12  # density-map keyframes per clip on a CPU
+_PROBE_POS: dict[int, int] = {}  # id(probe frame) -> frame index (cleared per clip)
+_PROBE_MAPS: dict[int, tuple] = {}  # frame index -> (counter, (count, map)) from the scene check
 CROWD_PROBE_MIN = 25    # people: above this the density map is checked on all probe frames
 PROXY_MAX_SIDE = 1280  # 4K / 1080p uploads are analysed as a 720p copy
 PROXY_MAX_FPS = 15.0   # 60 fps phone clips are thinned to 15 fps before decoding
@@ -444,15 +447,89 @@ def _make_tracker(sample_gap: float) -> CentroidTracker:
     return CentroidTracker(min_hits=min_hits, reid_window=reid_window, sample_dt=sample_gap or None)
 
 
+def _density_keyframes(cap: cv2.VideoCapture, counter, total: int, stride: int,
+                       max_frames: int) -> dict[int, tuple[float, np.ndarray]]:
+    """Run the density network on a few evenly spread samples ("keyframes").
+
+    Why: DM-Count (VGG-19) costs seconds per frame on a laptop CPU - on a slow laptop up to a
+    minute - while a crowd's size changes over seconds, not from one sample to the next. So the
+    map is computed on as many keyframes as fit in ``settings.density_time_budget_s`` (4 to 12
+    on a CPU; every sample on a GPU), and the count between keyframes is interpolated. The
+    person detector still runs on every sample, so IDs and speeds keep their full rate.
+    Returns {sample index: (count, density map)}.
+    """
+    n = max_frames if total <= 0 else min(max_frames, -(-total // stride))
+    if n <= 0:
+        return {}
+
+    def at(k: int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, k * stride)
+        ok, f = cap.read()
+        if not ok or f is None:
+            return None
+        return counter.estimate(_maybe_downscale(f))
+
+    keys: dict[int, tuple[float, np.ndarray]] = {}
+    # maps already made while checking the scene (same network) count as keyframes
+    for pos, (c, r) in list(_PROBE_MAPS.items()):
+        k = int(round(pos / max(1, stride)))
+        if c is counter and 0 <= k < n:
+            keys[k] = r
+    _PROBE_MAPS.clear()
+    _PROBE_POS.clear()
+    mid = n // 2
+    t0 = time.perf_counter()
+    r = at(mid)
+    per_frame = max(1e-3, time.perf_counter() - t0)
+    if r is not None:
+        keys[mid] = r
+    if getattr(counter, "device", "cpu") != "cpu":
+        want = n
+    else:
+        want = int(settings.density_time_budget_s // per_frame)
+        want = max(DENSITY_MIN_KEYS, min(DENSITY_MAX_KEYS, want))
+    want = min(want, n)
+    picks = {int(round(x)) for x in np.linspace(0, n - 1, want)}
+    # skip a pick that sits right next to a keyframe we already have
+    have = set(keys)
+    picks = sorted(k for k in picks if all(abs(k - h) > max(1, n // (2 * want)) for h in have))
+    progress.stage("estimating crowd density", len(picks) + 1)
+    progress.step(1)
+    for i, k in enumerate(picks):
+        r = at(k)
+        if r is not None:
+            keys[k] = r
+        progress.step(i + 2)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    logger.info("pipeline.density %d keyframes of %d samples (%.1f s per map)", len(keys), n, per_frame)
+    return keys
+
+
+def _density_at(keys: dict[int, tuple[float, np.ndarray]], k: int) -> tuple[float, np.ndarray]:
+    """Count at sample ``k`` (linear between keyframes) and the nearest keyframe's map,
+    rescaled to that count."""
+    if not keys:
+        return 0.0, np.zeros((2, 2), np.float32)
+    ks = sorted(keys)
+    total = float(np.interp(k, ks, [keys[i][0] for i in ks]))
+    near = min(ks, key=lambda i: abs(i - k))
+    den = keys[near][1]
+    s = float(den.sum())
+    return total, (den * (total / s) if s > 1e-9 else den)
+
+
 def read_probe_frames(cap: cv2.VideoCapture, total: int) -> list[np.ndarray]:
     """Frames at 25 %, 50 % and 75 % of the clip (downscaled like the main pass)."""
     probes: list[np.ndarray] = []
     for frac in (0.25, 0.5, 0.75):
+        pos = int(total * frac) if total > 0 else 0
         if total > 0:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
         ok, f = cap.read()
         if ok and f is not None:
-            probes.append(_maybe_downscale(f))
+            f = _maybe_downscale(f)
+            _PROBE_POS[id(f)] = pos
+            probes.append(f)
         if total <= 0:
             break
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -485,10 +562,18 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         det_counts = [float(len(det.detect(p))) for p in probes]
     det_est = float(np.median(det_counts)) if det_counts else None
     mid = probes[len(probes) // 2]
-    first, _ = counter.estimate(mid)
+    _PROBE_MAPS.clear()
+
+    def probe(p):
+        r = counter.estimate(p)
+        if id(p) in _PROBE_POS:
+            _PROBE_MAPS[_PROBE_POS[id(p)]] = (counter, r)  # reused as density keyframes
+        return r[0]
+
+    first = probe(mid)
     estimates = [first]
     if first >= CROWD_PROBE_MIN or (det_est is not None and det_est >= CROWD_PROBE_MIN):
-        estimates += [counter.estimate(p)[0] for i, p in enumerate(probes) if p is not mid]
+        estimates += [probe(p) for i, p in enumerate(probes) if p is not mid]
     est = float(np.median(estimates))
     from app.ai.perception.density_counter import EXTREME_CROWD, get_density_counter as _gdc, resolve_weights
 
@@ -649,15 +734,20 @@ def _process_video_file(
     use_density, dcounter = _choose_count_mode(
         cap, total, count_mode or settings.count_mode, width, height, det, probes=probes
     )
-    if use_density and getattr(dcounter, "device", "cpu") == "cpu" and max_frames > DENSITY_CPU_MAX_FRAMES:
-        # the density network takes seconds per frame on a CPU: analyse fewer, evenly spread
-        # frames (a crowd's density changes over seconds, not between neighbouring frames)
-        max_frames = DENSITY_CPU_MAX_FRAMES
+    if use_density and max_frames > DENSITY_TRACK_MAX_FRAMES:
+        # in density mode the detector only follows the clearly visible people: fewer samples
+        max_frames = DENSITY_TRACK_MAX_FRAMES
         if total > max_frames:
             stride = max(1, int(math.ceil(total / float(max_frames))))
-        logger.info("pipeline.density on CPU: %d frames, stride %d", max_frames, stride)
         sample_gap = stride / fps if fps > 0 else 0.0
         tracker = _make_tracker(sample_gap)
+    density_keys: dict[int, tuple[float, np.ndarray]] = {}
+    if use_density:
+        # the count comes from the density map; the detector only follows clearly visible
+        # people, for which one plain pass is enough (tiles cost ~7x and add half-hidden ones)
+        if hasattr(det, "set_tiling"):
+            det.set_tiling(False)
+        density_keys = _density_keyframes(cap, dcounter, total, stride, max_frames)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -712,7 +802,7 @@ def _process_video_file(
             logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)
 
     progress.stage(
-        "tracking people" if pre_dets is not None else ("estimating crowd density" if use_density else "detecting people"),
+        "tracking people" if (pre_dets is not None or use_density) else "detecting people",
         max_frames if total <= 0 else min(max_frames, -(-total // stride)),
     )
     while processed < max_frames:
@@ -748,7 +838,7 @@ def _process_video_file(
         frame = _maybe_downscale(frame)
 
         if use_density:
-            d_total, d_map = dcounter.estimate(frame)
+            d_total, d_map = _density_at(density_keys, processed)
             fh, fw_ = frame.shape[:2]
             label_full = None
             zone_counts_f: dict[str, float] = {}
