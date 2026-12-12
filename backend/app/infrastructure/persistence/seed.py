@@ -121,8 +121,8 @@ CONTROL_ROOM_USERS = [
         "password_setting": "demo_stadium_password",
         "full_name": "Stadium Operations Officer",
         "role": "operator",
-        "organization": "Aether Arena Operations",
-        "unit": "Match-Day Control Desk",
+        "organization": "Temple Operations",
+        "unit": "Control Desk",
     },
 ]
 
@@ -210,6 +210,12 @@ async def upgrade_untouched_old_demo_venue(session: AsyncSession) -> bool:
         return False
     if any(OLD_DEMO_ZONE_NAMES.get(z.code) != z.name for z in venue.zones):
         return False
+    from app.infrastructure.persistence.models import UserModel
+
+    for u in (await session.execute(select(UserModel).where(UserModel.organization == "Aether Arena Operations"))).scalars():
+        u.organization = "Temple Operations"
+        if u.unit == "Match-Day Control Desk":
+            u.unit = "Control Desk"
     new = {z["code"]: z for z in DEMO_ZONES}
     venue.name = SAMPLE_VENUE_NAME
     for z in venue.zones:
