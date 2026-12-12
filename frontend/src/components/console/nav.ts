@@ -7,7 +7,6 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/", label: "Overview", icon: "overview", title: "Overview", description: "Real-time crowd monitoring, venue intelligence and safety operations" },
       { href: "/detection", label: "Detection Proof", icon: "detection", title: "Detection Proof", description: "Computer-vision evidence behind every count and risk score" },
-      { href: "/twin", label: "Live Digital Twin", icon: "twin", title: "Live Digital Twin", description: "Zone-by-zone view of crowd, density and risk across the venue" },
     ],
   },
   {
@@ -15,7 +14,6 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/risk", label: "Risk & Decisions", icon: "risk", title: "Risk & Decisions", description: "Why each zone scores what it does, and what to do about it" },
       { href: "/upload", label: "Video Upload", icon: "upload", title: "Video Upload", description: "Ingest CCTV clips and run the analysis pipeline" },
-      { href: "/cameras", label: "Camera Network", icon: "camera", title: "Camera Network", description: "Registered cameras, edge nodes and stream configuration" },
       { href: "/simulation", label: "What-If Simulation", icon: "simulation", title: "What-If Simulation", description: "Test exit closures, weather and VIP movement before they happen" },
     ],
   },
@@ -29,7 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "System",
     items: [
-      { href: "/settings", label: "Settings", icon: "settings", title: "Settings", description: "Account, preferences and venue configuration" },
+      { href: "/settings", label: "Settings", icon: "settings", title: "Settings", description: "Your profile, venue zones and cameras" },
     ],
   },
 ];

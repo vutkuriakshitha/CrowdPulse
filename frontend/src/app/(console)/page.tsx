@@ -112,9 +112,15 @@ export default function OverviewPage() {
 
       <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Key figures">
         <Kpi
-          label="People in monitored zones"
+          label={proof ? "People in the analysed video" : "People in monitored zones"}
           value={loading && !snap ? "—" : peopleInView.toLocaleString()}
-          sub={monitoredCount ? `latest count across ${monitoredCount} zone${monitoredCount > 1 ? "s" : ""}` : "no zone analysed yet"}
+          sub={
+            proof
+              ? `most seen at once${proof.filename ? ` in ${proof.filename}` : ""}`
+              : monitoredCount
+                ? `across ${monitoredCount} zone${monitoredCount > 1 ? "s" : ""}`
+                : "no zone analysed yet"
+          }
           icon={<Icon name="users" size={16} />}
         />
         <Kpi
@@ -146,9 +152,6 @@ export default function OverviewPage() {
               <h2 className="text-[15px] font-semibold text-ink">Live venue map</h2>
               <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
             </div>
-            <Link href="/twin" className="btn-ghost btn-sm">
-              Open full map <Icon name="expand" size={14} />
-            </Link>
           </div>
           {loading && !snap ? (
             <Skeleton className="h-[380px] w-full" />
@@ -194,7 +197,7 @@ export default function OverviewPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-12">
-        <Section title="Where people are" hint="Share of the crowd by zone (latest count)" className="xl:col-span-4">
+        <Section title="Where people are" hint="Where the people were at the busiest moment of the video" className="xl:col-span-4">
           <Donut slices={peopleSlices} total={peopleInView.toLocaleString()} caption="people" />
         </Section>
         <Section title="Action status" hint="Recommended actions on current alerts" className="xl:col-span-3">

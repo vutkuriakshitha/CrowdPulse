@@ -64,9 +64,40 @@ class ProcessVideoUseCase:
             for z in sorted(venue.zones, key=lambda x: x.code)
         ]
 
-    def _push_zone_counts_to_twin(self, zone_summary: dict[str, dict], density_mode: bool = False) -> None:
+    @staticmethod
+    def _zone_counts_at_once(zone_summary: dict[str, dict], people_at_once: int | None) -> dict[str, int]:
+        """People per zone at the clip's busiest moment, adding up to the people seen at once.
+
+        Each zone's count is smoothed on its own, so at the busiest moment the zones can add up
+        to one or two more or fewer than the clip's headline count. The headline count is the
+        measured one, so the small difference is shared out by largest remainder over the zones
+        that had people then (never invented for an empty zone)."""
+        counts = {
+            code: int(s.get("count_at_busiest", max(s.get("max_count") or 0, s.get("latest_count") or 0)))
+            for code, s in zone_summary.items()
+        }
+        total = sum(counts.values())
+        if people_at_once is None or people_at_once < 0 or total == people_at_once:
+            return counts
+        if total == 0:
+            return counts  # no zone saw anyone: nothing to share out
+        target = int(people_at_once)
+        shares = {c: n * target / total for c, n in counts.items()}
+        out = {c: int(v) for c, v in shares.items()}
+        left = target - sum(out.values())
+        for c in sorted(shares, key=lambda k: shares[k] - out[k], reverse=True)[:max(left, 0)]:
+            out[c] += 1
+        return out
+
+    def _push_zone_counts_to_twin(
+        self,
+        zone_summary: dict[str, dict],
+        density_mode: bool = False,
+        people_at_once: int | None = None,
+    ) -> None:
         """Update live twin metrics from video analytics (FOV-aware density for DCRS)."""
         now = time.time()
+        at_once = self._zone_counts_at_once(zone_summary, people_at_once)
         code_to_zone = {z["code"]: z for z in twin_store.venue.get("zones", [])}
         for code, summary in zone_summary.items():
             z = code_to_zone.get(code)
@@ -83,9 +114,10 @@ class ProcessVideoUseCase:
                 density = peak / max(float(area), 1.0)
                 fov_area = float(area)
             else:
-                # zone counts from the same moment, so their total is never more than the people
-                # actually seen together in the clip
-                peak = int(summary.get("count_at_busiest", peak))
+                # zone counts from the same moment, adding up to the people seen together in the
+                # clip (not each zone's own peak, which would count people twice as they move)
+                peak = at_once.get(code, peak)
+                summary["count_at_busiest"] = peak  # what the API and Detection page show
                 density = camera_fov_density(peak, area)
                 fov_area = max(6.0, min(area * 0.08, 20.0))
             mean_speed = float(summary.get("mean_speed") or 0.0)
@@ -210,7 +242,11 @@ class ProcessVideoUseCase:
                     video_id,
                     result.frames_processed,
                 )
-            self._push_zone_counts_to_twin(result.zone_summary, density_mode=(result.backend == "density-map"))
+            self._push_zone_counts_to_twin(
+                result.zone_summary,
+                density_mode=(result.backend == "density-map"),
+                people_at_once=result.max_count,
+            )
             logger.info("pipeline.stage=dcrs_era_recommend video_id=%s", video_id)
             risk_result = EvaluateVenueRiskUseCase().execute(clear_alerts=True)
 

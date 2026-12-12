@@ -118,3 +118,24 @@ def test_user_can_edit_own_profile(client):
     assert r.json()["organization"] == "Temple Trust"
     client.patch("/api/v1/auth/me", headers=h,
                  json={"full_name": me["full_name"], "organization": me["organization"], "unit": me["unit"]})
+
+
+def test_zone_counts_add_up_to_people_seen_at_once():
+    """Street clip case from the user: zone peaks 2+6+5+2 = 15, but only 8 people at once."""
+    from app.application.use_cases.process_video import ProcessVideoUseCase
+
+    summary = {
+        "A": {"max_count": 2, "count_at_busiest": 1},
+        "B": {"max_count": 6, "count_at_busiest": 1},
+        "C": {"max_count": 5, "count_at_busiest": 5},
+        "D": {"max_count": 2, "count_at_busiest": 0},
+    }
+    out = ProcessVideoUseCase._zone_counts_at_once(summary, 8)
+    assert sum(out.values()) == 8
+    assert out["D"] == 0  # a zone empty at that moment is never given people
+    assert out["C"] >= 5
+    # already consistent: unchanged
+    assert ProcessVideoUseCase._zone_counts_at_once(summary, 7) == {"A": 1, "B": 1, "C": 5, "D": 0}
+    # nobody in any zone: nothing invented
+    empty = {k: {"count_at_busiest": 0} for k in "AB"}
+    assert ProcessVideoUseCase._zone_counts_at_once(empty, 3) == {"A": 0, "B": 0}
