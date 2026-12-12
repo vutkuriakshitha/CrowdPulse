@@ -1041,6 +1041,7 @@ def _process_video_file(
 
     sample_times = [p.time_sec for p in timeline]
     zone_summary: dict[str, dict] = {}
+    busiest = int(np.argmax(counts)) if counts else 0  # the one moment with the most people
     for z in zone_defs:
         series = zone_series.get(z.code, [])
         latest = latest_counts.get(z.code, 0)
@@ -1050,6 +1051,7 @@ def _process_video_file(
             "name": z.name,
             "area_m2": z.area_m2,
             "latest_count": latest,
+            "count_at_busiest": series[busiest] if busiest < len(series) else 0,
             "max_count": max(series) if series else 0,
             "avg_count": round(float(np.mean(series)), 3) if series else 0.0,
             "density": analytics.get("density", round(latest / max(z.area_m2, 1e-6), 4)),

@@ -1,4 +1,4 @@
-import { clearSession, getToken } from "@/services/auth";
+import { AuthUser, clearSession, getToken } from "@/services/auth";
 
 export type RiskBand = "green" | "yellow" | "orange" | "red";
 /** "unmonitored" = the backend has no data for this zone yet (no score is calculated). */
@@ -117,6 +117,7 @@ export type Venue = {
   id: string;
   name: string;
   timezone: string;
+  location?: string;
   zones: Array<{
     id: string;
     code: string;
@@ -226,8 +227,29 @@ export async function fetchTwinSnapshot(): Promise<TwinSnapshot> {
   return request<TwinSnapshot>("/api/v1/twin/snapshot");
 }
 
+export type VenueUpdate = {
+  name?: string;
+  location?: string;
+  timezone?: string;
+  zones?: Array<{ id: string; name: string; area_m2: number; capacity: number }>;
+  cameras?: Array<{ id: string; is_active: boolean }>;
+};
+
+/** Administrators only. */
+export async function updateVenue(body: VenueUpdate): Promise<Venue> {
+  return request<Venue>("/api/v1/venues/demo", { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export type ProfileUpdate = { full_name: string; organization: string; unit: string };
+
+export async function updateProfile(body: ProfileUpdate): Promise<AuthUser> {
+  return request<AuthUser>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) });
+}
+
 export type WhatIfZoneRisk = {
   zone_code: string;
+  /** Risk in the same horizon if the scenario does not happen. */
+  before?: number;
   dcrs: number;
   band?: string;
   density?: number;
@@ -236,6 +258,8 @@ export type WhatIfZoneRisk = {
   exits_effective?: string[];
 };
 
+export type WhatIfOption = { title: string; peak: number; band?: string; zone: string };
+
 export type WhatIfResult = {
   narrative: string;
   predicted_peak_dcrs: number;
@@ -243,6 +267,8 @@ export type WhatIfResult = {
   dcrs_delta?: number;
   congested_zones?: string[];
   zone_risks?: WhatIfZoneRisk[];
+  /** Each response re-simulated: the highest zone risk it leads to, best first. */
+  options?: WhatIfOption[];
   recommended_actions?: TwinAction[];
   simulation_id?: string;
   persisted?: boolean;

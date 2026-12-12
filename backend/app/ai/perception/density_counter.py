@@ -34,6 +34,10 @@ _VGG19_CFG = [64, 64, "M", 128, 128, "M", 256, 256, 256, 256, "M", 512, 512, 512
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 _lock = threading.Lock()
+DARK_MEAN = 50  # mean grey level below which a frame counts as a night / dim indoor shot
+# (90 would also brighten ordinary overcast footage: on the crowded-square clip, mean 72, it
+# inflated the count from ~23 to ~33. At 50, a darkened copy of that clip goes 20.8 -> 23.6.)
+_BRIGHTEN = (((np.arange(256) / 255.0) ** 0.6) * 255).astype(np.uint8)  # gamma 0.6 lift
 
 
 def _build_model():
@@ -123,6 +127,9 @@ class DensityCounter:
         if scale < 1.0 or scale > 1.0 and max(h, w) < self.max_side * 0.6:
             nw, nh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
             frame_bgr = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        if float(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY).mean()) < DARK_MEAN:
+            # dim frames (night aarti, evening prayers, dim halls): lift shadows so heads show
+            frame_bgr = cv2.LUT(frame_bgr, _BRIGHTEN)
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         rgb = (rgb - _MEAN) / _STD
         x = torch.from_numpy(rgb.transpose(2, 0, 1)).unsqueeze(0).to(self.device)

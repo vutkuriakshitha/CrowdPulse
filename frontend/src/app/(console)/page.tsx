@@ -5,13 +5,19 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { Icon } from "@/components/console/icons";
-import { BAND_META, Kpi, RiskBadge, Skeleton, bandOfScore } from "@/components/console/ui";
+import { BAND_META, Kpi, RiskBadge, Section, Skeleton, bandOfScore } from "@/components/console/ui";
 import { ZoneRankList } from "@/components/console/ZoneRankList";
 import { ZoneDetailPanel } from "@/components/console/ZoneDetailPanel";
 import { DigitalTwinMap } from "@/components/digital-twin/DigitalTwinMap";
 import { DecisionQueue } from "@/components/risk/DecisionQueue";
 import { DetectionProofPlayer } from "@/components/cameras/DetectionProofPlayer";
 import { TrendChart } from "@/components/analytics/TrendChart";
+import { Donut } from "@/components/overview/Donut";
+import { PipelineSteps, Step } from "@/components/overview/PipelineSteps";
+import { RecentActivity } from "@/components/overview/RecentActivity";
+
+// Neutral shades of the one accent colour: risk colours stay reserved for risk bands.
+const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent) / 0.65)", "rgb(var(--c-accent) / 0.4)", "rgb(var(--c-mist) / 0.55)"];
 
 /** One sentence that tells the operator the state of the venue right now. */
 function StatusBanner() {
@@ -73,10 +79,36 @@ export default function OverviewPage() {
   const pendingAlerts = (snap?.alerts ?? []).filter((a) =>
     (a.actions || []).some((x) => (x.status || "pending").toLowerCase() === "pending"),
   );
+  const alerts = snap?.alerts ?? [];
+
+  const steps: Step[] = [
+    { title: "Footage", note: proof ? "Clip received" : "Waiting for a clip", state: proof ? "done" : "current" },
+    { title: "Detection", note: proof ? "People counted" : "Not started", state: proof ? "done" : "waiting" },
+    { title: "Risk scoring", note: monitoredCount ? "Zones scored" : "No live scores", state: monitoredCount ? "done" : "waiting" },
+    {
+      title: "Decision",
+      note: openAlerts ? `${openAlerts} waiting for you` : monitoredCount ? "Nothing pending" : "Not started",
+      state: openAlerts ? "current" : monitoredCount ? "done" : "waiting",
+    },
+  ];
+  const peopleSlices = [...zones]
+    .sort((a, b) => a.zone.code.localeCompare(b.zone.code))
+    .map((z, i) => ({ label: z.zone.name, value: z.metrics.count || 0, color: SHADES[i % SHADES.length] }));
+  const actions = alerts.flatMap((a) => a.actions || []);
+  const countOf = (st: string) => actions.filter((x) => (x.status || "pending").toLowerCase() === st).length;
+  const actionSlices = [
+    { label: "Waiting", value: countOf("pending"), color: SHADES[3] },
+    { label: "Accepted", value: countOf("accepted") + countOf("executed"), color: SHADES[0] },
+    { label: "Dismissed", value: countOf("dismissed"), color: SHADES[2] },
+  ];
 
   return (
     <div className="space-y-6">
       <StatusBanner />
+
+      <Section title="Analysis progress" hint="From camera footage to your decision">
+        <PipelineSteps steps={steps} />
+      </Section>
 
       <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Key figures">
         <Kpi
@@ -159,6 +191,18 @@ export default function OverviewPage() {
         <div className="xl:col-span-5">
           <TrendChart />
         </div>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-12">
+        <Section title="Where people are" hint="Share of the crowd by zone (latest count)" className="xl:col-span-4">
+          <Donut slices={peopleSlices} total={peopleInView.toLocaleString()} caption="people" />
+        </Section>
+        <Section title="Action status" hint="Recommended actions on current alerts" className="xl:col-span-3">
+          <Donut slices={actionSlices} total={actions.length} caption="actions" legendValue={(sl) => sl.value} />
+        </Section>
+        <Section title="Recent activity" hint="Latest uploads and decisions" className="xl:col-span-5" flush>
+          <RecentActivity alerts={alerts} />
+        </Section>
       </section>
 
       <p className="pb-2 text-center text-xs text-mist">
