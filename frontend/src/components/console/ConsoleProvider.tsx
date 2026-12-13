@@ -12,7 +12,7 @@ import {
   TwinSnapshot,
   Venue,
 } from "@/services/api";
-import { AuthUser, fetchMe, getToken } from "@/services/auth";
+import { AuthUser, fetchMe, getToken, storeUser } from "@/services/auth";
 
 export type DetectionProof = {
   videoId: string;
@@ -44,6 +44,8 @@ type ConsoleState = {
   onTwinInvalidate: (hint?: TwinSnapshot | null) => Promise<void>;
   onDetectionReady: (p: DetectionProof) => void;
   onAlertAcked: (alert: TwinSnapshot["alerts"][number]) => void;
+  onVenueSaved: (venue: Venue) => void;
+  onProfileSaved: (user: AuthUser) => void;
 };
 
 /** Zones the backend has not analysed yet come back with null numbers and band "unmonitored".
@@ -153,6 +155,19 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const onVenueSaved = useCallback(
+    (v: Venue) => {
+      setVenue(v);
+      void onTwinInvalidate();
+    },
+    [onTwinInvalidate],
+  );
+
+  const onProfileSaved = useCallback((u: AuthUser) => {
+    setUser(u);
+    storeUser(u);
+  }, []);
+
   const onDetectionReady = useCallback((p: DetectionProof) => setProof(p), []);
 
   const onAlertAcked = useCallback((alert: TwinSnapshot["alerts"][number]) => {
@@ -259,6 +274,8 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         onTwinInvalidate,
         onDetectionReady,
         onAlertAcked,
+        onVenueSaved,
+        onProfileSaved,
       }}
     >
       {children}

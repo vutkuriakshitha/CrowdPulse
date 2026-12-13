@@ -1,9 +1,12 @@
 "use client";
 
+import { FormEvent, useState } from "react";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { Section } from "@/components/console/ui";
-import { getApiBase, } from "@/services/api";
+import { getApiBase, updateProfile, updateVenue, Venue, VenueUpdate } from "@/services/api";
 import { logout } from "@/services/auth";
+
+const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "UTC"];
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
@@ -14,43 +17,276 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
-export default function SettingsPage() {
-  const { user, venue, health } = useConsole();
+function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
-      <Section title="Profile" hint="Your account in this console">
+    <label className={`block min-w-0 ${className || ""}`}>
+      <span className="field-label">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+type Status = { ok: boolean; text: string } | null;
+
+/** Save and undo buttons with the result of the last save. */
+function SaveBar({ dirty, saving, status, onReset }: { dirty: boolean; saving: boolean; status: Status; onReset: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <button type="submit" className="btn-primary" disabled={!dirty || saving}>
+        {saving ? "Saving…" : "Save changes"}
+      </button>
+      {dirty && (
+        <button type="button" className="btn-ghost" onClick={onReset} disabled={saving}>
+          Undo
+        </button>
+      )}
+      <p role="status" className={`text-sm ${status && !status.ok ? "text-signal-red" : "text-mist"}`}>
+        {status?.text}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Holds unsaved edits separately from the live value, so the console's
+ * regular refresh never overwrites what is being typed.
+ */
+function useDraft<T>(current: T, save: (value: T) => Promise<void>) {
+  const [draft, setDraft] = useState<T | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<Status>(null);
+
+  return {
+    value: draft ?? current,
+    dirty: draft !== null,
+    saving,
+    status,
+    change: (next: T) => {
+      setDraft(next);
+      setStatus(null);
+    },
+    reset: () => {
+      setDraft(null);
+      setStatus(null);
+    },
+    submit: async (e: FormEvent) => {
+      e.preventDefault();
+      if (draft === null) return;
+      setSaving(true);
+      try {
+        await save(draft);
+        setDraft(null);
+        setStatus({ ok: true, text: "Saved." });
+      } catch (err) {
+        setStatus({ ok: false, text: err instanceof Error ? err.message : "Could not save." });
+      } finally {
+        setSaving(false);
+      }
+    },
+  };
+}
+
+function ProfileForm() {
+  const { user, onProfileSaved } = useConsole();
+  const f = useDraft(
+    { full_name: user.full_name, organization: user.organization, unit: user.unit },
+    async (v) => onProfileSaved(await updateProfile(v)),
+  );
+
+  const input = (key: keyof typeof f.value, label: string) => (
+    <Field label={label}>
+      <input className="field w-full" required minLength={2} maxLength={key === "unit" ? 120 : 200} value={f.value[key]} onChange={(e) => f.change({ ...f.value, [key]: e.target.value })} />
+    </Field>
+  );
+
+  return (
+    <Section title="Profile" hint="Your account in this console">
+      <form onSubmit={f.submit} className="space-y-4">
+        {input("full_name", "Name")}
+        {input("organization", "Organisation")}
+        {input("unit", "Unit")}
         <dl className="divide-y divide-line">
-          <Row k="Name" v={user.full_name} />
           <Row k="Username" v={<span className="font-mono">@{user.username}</span>} />
           <Row k="Role" v={user.role === "admin" ? "Administrator" : "Operator"} />
-          <Row k="Organisation" v={user.organization} />
-          <Row k="Unit" v={user.unit} />
         </dl>
-      </Section>
+        <SaveBar dirty={f.dirty} saving={f.saving} status={f.status} onReset={f.reset} />
+      </form>
+    </Section>
+  );
+}
 
-      <Section title="Venue" hint="Read-only. Venue configuration is managed on the backend.">
-        <dl className="divide-y divide-line">
-          <Row k="Venue" v={venue?.name || "—"} />
-          <Row k="Timezone" v={venue?.timezone || "—"} />
-          <Row k="Zones" v={venue ? venue.zones.length : "—"} />
-          <Row k="Cameras" v={venue ? venue.cameras.length : "—"} />
-        </dl>
-      </Section>
+// Number inputs are kept as text while typing so they can be cleared and retyped.
+type VenueDraft = Omit<VenueUpdate, "zones" | "cameras"> & {
+  zones: Array<{ id: string; code: string; name: string; area_m2: string; capacity: string; exits: string; is_ingress: boolean }>;
+  cameras: Array<{ id: string; code: string; is_active: boolean }>;
+  widths: Record<string, string>;
+};
 
-      <Section title="System">
-        <dl className="divide-y divide-line">
-          <Row k="API" v={<span className="font-mono text-xs">{getApiBase()}</span>} />
-          <Row k="Backend status" v={health?.status || "unreachable"} />
-          <Row k="Version" v={<span className="font-mono">{health?.version || "—"}</span>} />
-        </dl>
-      </Section>
+const splitExits = (s: string) => Array.from(new Set(s.split(",").map((x) => x.trim()).filter(Boolean)));
 
-      <Section title="Session">
-        <div className="flex items-center justify-between gap-6">
-          <p className="text-sm text-mist">Sign out of this device. Your uploads and decisions are kept.</p>
-          <button type="button" onClick={() => logout()} className="btn-outline">Sign out</button>
-        </div>
-      </Section>
+function toDraft(venue: Venue): VenueDraft {
+  return {
+    name: venue.name,
+    location: venue.location || "",
+    timezone: venue.timezone,
+    zones: venue.zones.map((z) => ({
+      id: z.id, code: z.code, name: z.name, area_m2: String(z.area_m2), capacity: String(z.capacity),
+      exits: (z.exits || []).join(", "), is_ingress: !!z.is_ingress,
+    })),
+    cameras: venue.cameras.map((c) => ({ id: c.id, code: c.code, is_active: c.is_active })),
+    widths: Object.fromEntries(Object.entries(venue.exit_widths || {}).map(([k, v]) => [k, String(v)])),
+  };
+}
+
+function VenueForm({ venue }: { venue: Venue }) {
+  const { user, onVenueSaved } = useConsole();
+  const canEdit = user.role === "admin";
+  const f = useDraft(toDraft(venue), async (v) => {
+    onVenueSaved(
+      await updateVenue({
+        name: v.name,
+        location: v.location,
+        timezone: v.timezone,
+        zones: v.zones.map((z) => ({
+          id: z.id, name: z.name, area_m2: Number(z.area_m2), capacity: Number(z.capacity),
+          exits: splitExits(z.exits), is_ingress: z.is_ingress,
+        })),
+        cameras: v.cameras.map((c) => ({ id: c.id, is_active: c.is_active })),
+        exit_widths: Object.fromEntries(
+          Object.entries(v.widths).filter(([, w]) => Number(w) > 0).map(([k, w]) => [k, Number(w)]),
+        ),
+      }),
+    );
+  });
+  const v = f.value;
+  const setZone = (i: number, patch: Partial<VenueDraft["zones"][number]>) =>
+    f.change({ ...v, zones: v.zones.map((z, j) => (i === j ? { ...z, ...patch } : z)) });
+
+  return (
+    <Section title="Venue" hint={canEdit ? "Changes apply to everyone using this console" : "Sign in as an administrator to change these"}>
+      <form onSubmit={f.submit}>
+        <fieldset disabled={!canEdit || f.saving} className="min-w-0 space-y-6 disabled:opacity-70">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Venue name">
+              <input className="field w-full" required maxLength={200} value={v.name} onChange={(e) => f.change({ ...v, name: e.target.value })} />
+            </Field>
+            <Field label="Location">
+              <input className="field w-full" maxLength={200} placeholder="For example, Gachibowli, Hyderabad" value={v.location} onChange={(e) => f.change({ ...v, location: e.target.value })} />
+            </Field>
+            <Field label="Timezone">
+              <select className="field w-full" value={v.timezone} onChange={(e) => f.change({ ...v, timezone: e.target.value })}>
+                {Array.from(new Set([v.timezone, ...TIMEZONES])).map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="font-semibold text-ink">Zones</h3>
+            {v.zones.map((z, i) => (
+              <div key={z.id} className="space-y-2 border-b border-line pb-3 last:border-0">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_8rem_8rem]">
+                  <Field label={`Zone ${z.code} name`} className="col-span-2 sm:col-span-1">
+                    <input className="field w-full" required maxLength={120} value={z.name} onChange={(e) => setZone(i, { name: e.target.value })} />
+                  </Field>
+                  <Field label="Area (m²)">
+                    <input className="field w-full" type="number" required min={1} step="any" value={z.area_m2} onChange={(e) => setZone(i, { area_m2: e.target.value })} />
+                  </Field>
+                  <Field label="Capacity">
+                    <input className="field w-full" type="number" required min={1} step={1} value={z.capacity} onChange={(e) => setZone(i, { capacity: e.target.value })} />
+                  </Field>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <Field label="Exits from this zone (comma separated, leave empty if none)">
+                    <input className="field w-full" maxLength={300} placeholder="For example: North gate, Temple exit 2" value={z.exits} onChange={(e) => setZone(i, { exits: e.target.value })} />
+                  </Field>
+                  <label className="flex items-center gap-2 pb-2.5 text-sm text-ink">
+                    <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--c-accent))]" checked={z.is_ingress} onChange={(e) => setZone(i, { is_ingress: e.target.checked })} />
+                    Entry zone
+                  </label>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {(() => {
+            const all = Array.from(new Set(v.zones.flatMap((z) => splitExits(z.exits))));
+            return (
+              <div className="space-y-2">
+                <h3 className="font-semibold text-ink">Exit widths</h3>
+                {all.length ? (
+                  <>
+                    <p className="text-xs text-mist">Clear width in metres. Used only to estimate how long a zone takes to empty (Green Guide rate, 82 people per metre per minute). Leave empty if you do not know it.</p>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {all.map((e) => (
+                        <Field key={e} label={e}>
+                          <input className="field w-full" type="number" min={0.1} max={100} step="any" placeholder="metres" value={v.widths[e] ?? ""}
+                            onChange={(ev) => f.change({ ...v, widths: { ...v.widths, [e]: ev.target.value } })} />
+                        </Field>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-mist">No exits set. Exit scenarios stay hidden on the What-If page until you add the real exits above.</p>
+                )}
+              </div>
+            );
+          })()}
+
+          <div className="space-y-2">
+            <h3 className="font-semibold text-ink">Cameras</h3>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {v.cameras.map((c, i) => (
+                <label key={c.id} className="flex items-center gap-2 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[rgb(var(--c-accent))]"
+                    checked={c.is_active}
+                    onChange={(e) => f.change({ ...v, cameras: v.cameras.map((x, j) => (i === j ? { ...x, is_active: e.target.checked } : x)) })}
+                  />
+                  {c.code} active
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {canEdit && <SaveBar dirty={f.dirty} saving={f.saving} status={f.status} onReset={f.reset} />}
+        </fieldset>
+      </form>
+    </Section>
+  );
+}
+
+export default function SettingsPage() {
+  const { venue, health } = useConsole();
+  return (
+    <div className="mx-auto grid max-w-6xl items-start gap-5 lg:grid-cols-12">
+      <div className="min-w-0 lg:col-span-7">
+        {venue ? (
+          <VenueForm venue={venue} />
+        ) : (
+          <Section title="Venue">
+            <p className="text-sm text-mist">Waiting for the backend…</p>
+          </Section>
+        )}
+      </div>
+      <div className="min-w-0 space-y-5 lg:col-span-5">
+        <ProfileForm />
+        <Section title="System">
+          <dl className="divide-y divide-line">
+            <Row k="API" v={<span className="font-mono text-xs">{getApiBase()}</span>} />
+            <Row k="Backend status" v={health?.status || "unreachable"} />
+            <Row k="Version" v={<span className="font-mono">{health?.version || "—"}</span>} />
+          </dl>
+        </Section>
+        <Section title="Session">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-mist">Sign out of this device. Your uploads and decisions are kept.</p>
+            <button type="button" onClick={() => logout()} className="btn-outline shrink-0">Sign out</button>
+          </div>
+        </Section>
+      </div>
     </div>
   );
 }

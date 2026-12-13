@@ -24,6 +24,52 @@ logger = logging.getLogger(__name__)
 
 BUNDLED_SAMPLES_DIR = Path(__file__).resolve().parents[3] / "sample_videos"
 
+# Venue test clips that are NOT stored in the repo. They are free Pexels videos
+# (Pexels Licence, pexels.com/license); the backend downloads the exact file from Pexels
+# the first time its button is clicked and keeps it in data/uploads/samples/.
+# Offline: download the same URL by hand and put it in backend/sample_videos/ under this name.
+# (filename -> (download URL, expected size in bytes, Pexels page))
+REMOTE_SAMPLES: dict[str, tuple[str, int, str]] = {
+    "test_mall_pexels14393753_720p.mp4": (
+        "https://videos.pexels.com/video-files/14393753/14393753-hd_1280_720_30fps.mp4",
+        11804539,
+        "https://www.pexels.com/video/shopping-mall-escalator-in-mall-14393753/",
+    ),
+    "test_temple_pexels39477760_1080p.mp4": (
+        "https://videos.pexels.com/video-files/39477760/16818429_1920_1080_25fps.mp4",
+        22407928,
+        "https://www.pexels.com/video/bustling-scene-at-jing-an-temple-shanghai-39477760/",
+    ),
+    "test_kumbh_pexels33998875_1080p.mp4": (
+        "https://videos.pexels.com/video-files/33998875/14422586_1920_1080_25fps.mp4",
+        29049331,
+        "https://www.pexels.com/video/crowd-crossing-pontoon-bridge-at-kumbh-mela-33998875/",
+    ),
+}
+
+
+def download_remote_sample(filename: str, dest: Path, *, timeout: int = 120) -> None:
+    """Fetch a REMOTE_SAMPLES clip to dest (via a .part file, size checked)."""
+    import urllib.request
+
+    url, expected, page = REMOTE_SAMPLES[filename]
+    part = dest.with_name(dest.name + ".part")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "CrowdPulse sample fetch"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as fh:
+            shutil.copyfileobj(resp, fh, length=1 << 20)
+        got = part.stat().st_size
+        if got != expected:
+            raise OSError(f"got {got} bytes, expected {expected}")
+        part.replace(dest)
+    except Exception as exc:  # network down, Pexels changed the file, ...
+        part.unlink(missing_ok=True)
+        raise FileNotFoundError(
+            f"Could not download sample '{filename}' from Pexels ({exc}). "
+            f"Download it by hand from {page} (or {url}) and save it as "
+            f"backend/sample_videos/{filename}."
+        ) from exc
+
 
 class PipelineRunRequest(BaseModel):
     video_id: UUID | None = None
@@ -72,6 +118,11 @@ class RunPipelineUseCase:
             bundled = BUNDLED_SAMPLES_DIR / src.name
             if bundled.exists():
                 shutil.copy2(bundled, src)
+            elif src.name in REMOTE_SAMPLES:
+                import asyncio
+
+                logger.info("Downloading sample %s from Pexels (first use)", src.name)
+                await asyncio.to_thread(download_remote_sample, src.name, src)
         if not src.exists():
             available = sorted(p.name for p in BUNDLED_SAMPLES_DIR.glob("*.mp4"))
             raise FileNotFoundError(

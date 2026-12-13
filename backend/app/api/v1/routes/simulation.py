@@ -30,6 +30,21 @@ async def run_what_if(
     if not twin_store.metrics:
         raise HTTPException(status_code=503, detail="Twin metrics not loaded")
 
+    zone_meta = twin_store.zone_meta_by_id()
+    configured = {e for z in zone_meta.values() for e in (z.get("exits") or [])}
+    unknown = [e for e in scenario.close_exits if e not in configured]
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Exit {', '.join(unknown)} is not set for this venue. "
+                + ("Exits can be added in Settings." if not configured else f"Exits set: {', '.join(sorted(configured))}.")
+            ),
+        )
+    codes = {z.get("code") for z in zone_meta.values()}
+    if scenario.extra_people and (scenario.extra_zone or "").strip().upper() not in codes:
+        raise HTTPException(status_code=422, detail="Choose which zone the extra people arrive in.")
+
     sim = WhatIfSimulator(
         forecaster=ZoneGraphForecaster(twin_store.adjacency()),
         risk_engine=DCRSEngine(),
@@ -37,7 +52,8 @@ async def run_what_if(
     result = sim.run(
         scenario=scenario,
         base_metrics=twin_store.metrics,
-        zone_meta=twin_store.zone_meta_by_id(),
+        zone_meta=zone_meta,
+        exit_widths=(twin_store.venue.get("boundary") or {}).get("exit_widths") or {},
     )
 
     sim_id = uuid4()
@@ -59,6 +75,8 @@ async def run_what_if(
                     "congested_zones": result.congested_zones,
                     "narrative": result.narrative,
                     "zone_risks": result.zone_risks,
+                    "options": result.options,
+                    "warnings": result.warnings,
                     "recommended_actions": [
                         a.model_dump(mode="json") for a in result.recommended_actions
                     ],

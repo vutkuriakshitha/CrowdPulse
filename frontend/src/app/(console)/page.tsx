@@ -5,13 +5,19 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { Icon } from "@/components/console/icons";
-import { BAND_META, Kpi, RiskBadge, Skeleton, bandOfScore } from "@/components/console/ui";
+import { BAND_META, Kpi, RiskBadge, Section, Skeleton, bandOfScore } from "@/components/console/ui";
 import { ZoneRankList } from "@/components/console/ZoneRankList";
 import { ZoneDetailPanel } from "@/components/console/ZoneDetailPanel";
 import { DigitalTwinMap } from "@/components/digital-twin/DigitalTwinMap";
 import { DecisionQueue } from "@/components/risk/DecisionQueue";
 import { DetectionProofPlayer } from "@/components/cameras/DetectionProofPlayer";
 import { TrendChart } from "@/components/analytics/TrendChart";
+import { Donut } from "@/components/overview/Donut";
+import { PipelineSteps, Step } from "@/components/overview/PipelineSteps";
+import { RecentActivity } from "@/components/overview/RecentActivity";
+
+// Neutral shades of the one accent colour: risk colours stay reserved for risk bands.
+const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent) / 0.65)", "rgb(var(--c-accent) / 0.4)", "rgb(var(--c-mist) / 0.55)"];
 
 /** One sentence that tells the operator the state of the venue right now. */
 function StatusBanner() {
@@ -61,7 +67,7 @@ function StatusBanner() {
 }
 
 export default function OverviewPage() {
-  const { snap, venue, loading, peakZone, maxRisk, monitoredCount, peopleInView, openAlerts, mapFlash, proof, bands, onAlertAcked } =
+  const { snap, loading, peakZone, maxRisk, monitoredCount, peopleInView, openAlerts, mapFlash, proof, bands, onAlertAcked } =
     useConsole();
   const zones = snap?.zones ?? [];
   const [sel, setSel] = useState<string | null>(null);
@@ -73,16 +79,48 @@ export default function OverviewPage() {
   const pendingAlerts = (snap?.alerts ?? []).filter((a) =>
     (a.actions || []).some((x) => (x.status || "pending").toLowerCase() === "pending"),
   );
+  const alerts = snap?.alerts ?? [];
+
+  const steps: Step[] = [
+    { title: "Footage", note: proof ? "Clip received" : "Waiting for a clip", state: proof ? "done" : "current" },
+    { title: "Detection", note: proof ? "People counted" : "Not started", state: proof ? "done" : "waiting" },
+    { title: "Risk scoring", note: monitoredCount ? "Zones scored" : "No live scores", state: monitoredCount ? "done" : "waiting" },
+    {
+      title: "Decision",
+      note: openAlerts ? `${openAlerts} waiting for you` : monitoredCount ? "Nothing pending" : "Not started",
+      state: openAlerts ? "current" : monitoredCount ? "done" : "waiting",
+    },
+  ];
+  const peopleSlices = [...zones]
+    .sort((a, b) => a.zone.code.localeCompare(b.zone.code))
+    .map((z, i) => ({ label: z.zone.name, value: z.metrics.count || 0, color: SHADES[i % SHADES.length] }));
+  const actions = alerts.flatMap((a) => a.actions || []);
+  const countOf = (st: string) => actions.filter((x) => (x.status || "pending").toLowerCase() === st).length;
+  const actionSlices = [
+    { label: "Waiting", value: countOf("pending"), color: SHADES[3] },
+    { label: "Accepted", value: countOf("accepted") + countOf("executed"), color: SHADES[0] },
+    { label: "Dismissed", value: countOf("dismissed"), color: SHADES[2] },
+  ];
 
   return (
     <div className="space-y-6">
       <StatusBanner />
 
-      <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Key figures">
+      <Section title="Analysis progress" hint="From camera footage to your decision">
+        <PipelineSteps steps={steps} />
+      </Section>
+
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Key figures">
         <Kpi
-          label="People in monitored zones"
+          label={proof ? "People in the analysed video" : "People in monitored zones"}
           value={loading && !snap ? "—" : peopleInView.toLocaleString()}
-          sub={monitoredCount ? `latest count across ${monitoredCount} zone${monitoredCount > 1 ? "s" : ""}` : "no zone analysed yet"}
+          sub={
+            proof
+              ? `most seen at once${proof.filename ? ` in ${proof.filename}` : ""}`
+              : monitoredCount
+                ? `across ${monitoredCount} zone${monitoredCount > 1 ? "s" : ""}`
+                : "no zone analysed yet"
+          }
           icon={<Icon name="users" size={16} />}
         />
         <Kpi
@@ -99,12 +137,6 @@ export default function OverviewPage() {
           sub={openAlerts ? "alerts with pending actions" : "queue is clear"}
           icon={<Icon name="bell" size={16} />}
         />
-        <Kpi
-          label="Zones monitored"
-          value={`${monitoredCount}/${zones.length || venue?.zones?.length || 0}`}
-          sub={`${venue?.cameras?.length ?? 0} cameras registered`}
-          icon={<Icon name="layers" size={16} />}
-        />
       </section>
 
       <section className="grid gap-6 xl:grid-cols-12">
@@ -114,9 +146,6 @@ export default function OverviewPage() {
               <h2 className="text-[15px] font-semibold text-ink">Live venue map</h2>
               <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
             </div>
-            <Link href="/twin" className="btn-ghost btn-sm">
-              Open full map <Icon name="expand" size={14} />
-            </Link>
           </div>
           {loading && !snap ? (
             <Skeleton className="h-[380px] w-full" />
@@ -159,6 +188,18 @@ export default function OverviewPage() {
         <div className="xl:col-span-5">
           <TrendChart />
         </div>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-12">
+        <Section title="Where people are" hint="Where the people were at the busiest moment of the video" className="xl:col-span-4">
+          <Donut slices={peopleSlices} total={peopleInView.toLocaleString()} caption="people" />
+        </Section>
+        <Section title="Action status" hint="Recommended actions on current alerts" className="xl:col-span-3">
+          <Donut slices={actionSlices} total={actions.length} caption="actions" legendValue={(sl) => sl.value} />
+        </Section>
+        <Section title="Recent activity" hint="Latest uploads and decisions" className="xl:col-span-5" flush>
+          <RecentActivity alerts={alerts} />
+        </Section>
       </section>
 
       <p className="pb-2 text-center text-xs text-mist">

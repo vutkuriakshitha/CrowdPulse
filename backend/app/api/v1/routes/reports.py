@@ -28,11 +28,11 @@ class ReportRequest(BaseModel):
     decisions_taken: list[str] | None = None
     timeline: list[dict] | None = None
     metrics_summary: dict | None = None
-    use_live_twin: bool = True
+    use_live_twin: bool = True  # kept for older clients; reports are always live now
 
 
 def _build_live_context(body: ReportRequest) -> IncidentContext:
-    venue_name = body.venue_name or twin_store.venue.get("name") or "Aether Arena"
+    venue_name = body.venue_name or twin_store.venue.get("name") or "Venue"
     event_name = body.event_name or f"{venue_name} — Crowd Operations Log"
 
     # Zone cards from latest risks
@@ -175,26 +175,9 @@ async def generate_incident_report(
     _: AuthUser = Depends(require_operator),
 ):
     body = body or ReportRequest()
-    if body.use_live_twin:
-        ctx = _build_live_context(body)
-    else:
-        ctx = IncidentContext(
-            event_name=body.event_name or "Championship Final 2026",
-            venue_name=body.venue_name or "Aether Arena",
-            timeline=body.timeline
-            or [
-                {"t": "18:42", "event": "Zone B entered Orange band"},
-                {"t": "18:47", "event": "Forecast surge predicted Red in 8 minutes"},
-            ],
-            peak_dcrs=float(body.peak_dcrs if body.peak_dcrs is not None else 91.0),
-            hotspot_zones=body.hotspot_zones or ["B", "C"],
-            decisions_taken=body.decisions_taken
-            or ["Opened Gate-C", "Deployed guards to Central Bowl"],
-            metrics_summary=body.metrics_summary
-            or {"max_density": 4.1, "max_opposing_flow": 0.62},
-            peak_zone=(body.hotspot_zones or ["B"])[0],
-            peak_band="orange",
-        )
+    # Reports are always built from the live twin and the logged decisions. (An older demo
+    # mode filled in an invented venue, timeline and decisions; it was removed.)
+    ctx = _build_live_context(body)
 
     reporter = GenAIIncidentReporter()
     out = await reporter.generate(ctx)

@@ -7,6 +7,8 @@ This is a transparent physics-style projection, not a trained TFT or GNN model:
 2. Spillover: when a zone is over its safe density, part of the excess spills into
    neighbouring zones each minute (mass is conserved: what leaves one zone enters others).
 3. Congestion feedback: above ~3.5 p/m^2 outflow is impeded, so density keeps building.
+4. Planned arrivals (what-if only): people the operator says will arrive are added evenly
+   over the horizon, undamped.
 """
 
 from __future__ import annotations
@@ -30,6 +32,9 @@ class ZoneNodeState:
     mean_speed: float
     outflow: float  # p/m^2 per minute leaving the zone (measured or scenario-driven)
     inflow: float   # p/m^2 per minute entering the zone (measured or scenario-driven)
+    # p/m^2 per minute from arrivals the operator states in a what-if (e.g. "300 more people
+    # in 10 minutes"). Not damped: it is a stated plan, not an extrapolated trend.
+    planned_inflow: float = 0.0
 
 
 def state_from_metrics(zid: str, m: ZoneMetrics) -> ZoneNodeState:
@@ -58,6 +63,7 @@ class ZoneGraphForecaster:
     ) -> Dict[str, Dict[int, float]]:
         horizons_min = horizons_min or [5, 10]
         net_flow = {z: s.inflow - s.outflow for z, s in states.items()}
+        planned = {z: s.planned_inflow for z, s in states.items()}
         damp = 1.0
         results: Dict[str, Dict[int, float]] = {z: {} for z in states}
 
@@ -66,7 +72,7 @@ class ZoneGraphForecaster:
             # damped trend (Gardner & McKenzie): extrapolating a 1-minute clip's slope
             # linearly for 10 minutes overstates it
             damp *= TREND_DAMPING
-            nxt = {z: d + damp * net_flow.get(z, 0.0) for z, d in dens.items()}
+            nxt = {z: d + damp * net_flow.get(z, 0.0) + planned.get(z, 0.0) for z, d in dens.items()}
             # spillover from over-threshold zones into monitored neighbours
             for z, d in dens.items():
                 excess = d - SPILL_THRESHOLD
