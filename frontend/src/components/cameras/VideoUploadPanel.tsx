@@ -227,7 +227,7 @@ export function VideoUploadPanel({
       }
       setMessage(
         sampleFilename
-          ? `Pipeline on sample ${sampleFilename}…`
+          ? `Pipeline on sample ${sampleFilename}${sampleFilename.includes("pexels") ? " (the first click downloads it from Pexels, 12 to 29 MB)" : ""}…`
           : uploadedId
             ? "Detecting people (boxes + IDs) → analytics → DCRS → twin…"
             : "Pipeline: resolve → detect → analytics → DCRS → explain → recommend → twin…",
@@ -425,6 +425,24 @@ export function VideoUploadPanel({
                   ["real_world_crowd.mp4", "Street CCTV, 3 to 8 people"],
                   ["calm_corridor.mp4", "Quiet corridor, 0 to 2 people"],
                   ["crowded_square.mp4", "Crowded square, about 20 people"],
+                ] as const
+              ).map(([fname, label]) => (
+                <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm border border-line">
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mb-2 mt-3 text-xs text-mist">
+              Venue test clips (railway and stadium have official head counts; a Pexels clip not yet on this computer is downloaded on first click):
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["test_mall_pexels14393753_720p.mp4", "Mall escalators (Pexels, count by hand)"],
+                  ["test_railway_mot20-02.mp4", "Railway station, 21 to 35 visible (official)"],
+                  ["test_temple_pexels39477760_1080p.mp4", "Temple courtyard (Pexels, count by hand)"],
+                  ["test_stadium_mot20-03.mp4", "Stadium at night, 71 to 97 visible (official)"],
+                  ["test_kumbh_pexels33998875_1080p.mp4", "Kumbh Mela bridge (Pexels, count by hand)"],
                 ] as const
               ).map(([fname, label]) => (
                 <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm border border-line">

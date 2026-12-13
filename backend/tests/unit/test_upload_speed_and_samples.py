@@ -67,3 +67,50 @@ def test_progress_reports_stage_frames_and_time_left():
     assert snap["eta_s"] is not None and snap["eta_s"] > 0
     progress.finish()
     assert progress.snapshot() == {"active": False}
+
+
+def test_venue_test_clips_are_bundled_or_downloadable():
+    from app.application.use_cases.run_pipeline import REMOTE_SAMPLES
+
+    # MOT20 clips (CC BY-NC-SA 3.0) and the mall Pexels clip ship in the repo; any missing Pexels clip is fetched on first use
+    for name in ("test_railway_mot20-02.mp4", "test_stadium_mot20-03.mp4", "test_mall_pexels14393753_720p.mp4"):
+        clip = BUNDLED_SAMPLES_DIR / name
+        assert clip.exists() and clip.stat().st_size > 1_000_000, name
+    assert set(REMOTE_SAMPLES) == {
+        "test_mall_pexels14393753_720p.mp4",
+        "test_temple_pexels39477760_1080p.mp4",
+        "test_kumbh_pexels33998875_1080p.mp4",
+    }
+    for url, size, page in REMOTE_SAMPLES.values():
+        assert url.startswith("https://videos.pexels.com/") and size > 1_000_000
+        assert page.startswith("https://www.pexels.com/video/")
+
+
+def test_remote_sample_download_checks_size_and_explains_failure(tmp_path: Path, monkeypatch):
+    import io
+    import urllib.request
+
+    from app.application.use_cases import run_pipeline as rp
+
+    name = "test_mall_pexels14393753_720p.mp4"
+    url, size, _ = rp.REMOTE_SAMPLES[name]
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    # right size -> saved under the final name, no .part left behind
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: _Resp(b"x" * size))
+    dest = tmp_path / name
+    rp.download_remote_sample(name, dest)
+    assert dest.stat().st_size == size and not list(tmp_path.glob("*.part"))
+
+    # wrong size (Pexels changed the file / cut-off download) -> clear error, nothing kept
+    dest.unlink()
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: _Resp(b"x" * 10))
+    with pytest.raises(FileNotFoundError, match="backend/sample_videos/"):
+        rp.download_remote_sample(name, dest)
+    assert not dest.exists() and not list(tmp_path.glob("*"))
