@@ -8,8 +8,8 @@ import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 const INK = "#141230";
 const MIST = "#585a7a";
 const LINE = "#e4e3f2";
-const ACCENT = "#0284c7";
-const SCORE = "#6d28d9";
+const ACCENT = "rgb(var(--c-accent-3))";
+const SCORE = "rgb(var(--c-accent))";
 
 /** Risk score and density over time for the busiest zone, with the four risk bands shaded behind. */
 export function TrendChart({ height = 280 }: { height?: number }) {

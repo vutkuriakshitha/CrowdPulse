@@ -14,14 +14,14 @@
   background:
     radial-gradient(900px 600px at 85% 10%, rgb(var(--c-accent-2) / 0.14), transparent 60%),
     radial-gradient(800px 600px at 0% 100%, rgb(var(--c-accent-3) / 0.12), transparent 60%),
-    rgb(248 247 255);
+    rgb(var(--c-canvas));
   color: rgb(var(--c-ink));
 }
 .field { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; }
 /* Keeps the crowd soft behind the headline so the type stays crisp. */
 .wash {
   position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(700px 420px at 28% 50%, rgb(248 247 255 / 0.7), rgb(248 247 255 / 0.15) 70%, transparent);
+  background: radial-gradient(700px 420px at 28% 50%, rgb(var(--c-canvas) / 0.7), rgb(var(--c-canvas) / 0.15) 70%, transparent);
 }
 
 /* ── top bar ── */
@@ -64,7 +64,7 @@
 .line2 { margin-top: 0.06em; }
 .pulseWord {
   display: inline-block;
-  background: linear-gradient(100deg, #4f46e5 0%, #7c3aed 35%, #c026d3 60%, #4f46e5 100%);
+  background: linear-gradient(100deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 35%, rgb(var(--c-accent-4)) 60%, rgb(var(--c-accent)) 100%);
   background-size: 220% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: sheen 5s linear infinite, thump 1.6s ease-in-out infinite;
@@ -78,7 +78,7 @@
   fill: none; stroke: url(#ekg-g); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1700; stroke-dashoffset: 1700;
   animation: draw 3.2s cubic-bezier(0.6, 0, 0.3, 1) infinite;
-  filter: drop-shadow(0 6px 10px rgb(124 58 237 / 0.35));
+  filter: drop-shadow(0 6px 10px rgb(var(--c-accent-2) / 0.35));
 }
 .heroLead { max-width: 560px; margin-top: 18px; font-size: 17px; line-height: 1.6; color: rgb(var(--c-mist)); }
 
@@ -92,7 +92,7 @@
 }
 .card::before {
   content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: 30px;
-  background: conic-gradient(from var(--rim, 0deg), #4f46e5, #0ea5e9, #7c3aed, #c026d3, #4f46e5);
+  background: conic-gradient(from var(--rim, 0deg), rgb(var(--c-accent)), rgb(var(--c-accent-3)), rgb(var(--c-accent-2)), rgb(var(--c-accent-4)), rgb(var(--c-accent)));
   animation: rim 6s linear infinite;
 }
 .card::after {

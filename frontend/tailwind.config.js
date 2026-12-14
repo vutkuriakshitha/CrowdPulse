@@ -42,7 +42,7 @@ module.exports = {
       boxShadow: {
         card: "0 1px 2px rgb(30 27 75 / 0.04), 0 4px 16px -4px rgb(30 27 75 / 0.08)",
         pop: "0 16px 40px rgb(30 27 75 / 0.14), 0 2px 6px rgb(30 27 75 / 0.06)",
-        glow: "0 10px 30px -10px rgb(79 70 229 / 0.55)",
+        glow: "0 10px 30px -10px rgb(var(--c-accent) / 0.55)",
       },
     },
   },

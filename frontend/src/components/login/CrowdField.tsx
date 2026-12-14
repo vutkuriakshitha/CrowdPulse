@@ -16,9 +16,11 @@ const CELL = 36;
 function mix(a: number[], b: number[], t: number) {
   return a.map((v, i) => Math.round(v + (b[i] - v) * t));
 }
-const INDIGO = [99, 102, 241];
-const VIOLET = [124, 58, 237];
-const MAGENTA = [192, 38, 211];
+/** Reads a brand colour ("R G B" triplet) from the CSS variables in globals.css. */
+function cssRgb(name: string, fallback: number[]) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/).map(Number);
+  return v.length === 3 && v.every(Number.isFinite) ? v : fallback;
+}
 
 export function CrowdField({ className }: { className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -28,6 +30,9 @@ export function CrowdField({ className }: { className?: string }) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const LOW = cssRgb("--c-accent", [79, 70, 229]);
+    const MID = cssRgb("--c-accent-2", [124, 58, 237]);
+    const HIGH = cssRgb("--c-accent-4", [192, 38, 211]);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let w = 0;
@@ -122,7 +127,7 @@ export function CrowdField({ className }: { className?: string }) {
         const k = (now - r.t0) / 2200;
         ctx.beginPath();
         ctx.arc(r.x, r.y, 20 + k * 260, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(124, 58, 237, ${0.35 * (1 - k)})`;
+        ctx.strokeStyle = `rgba(${MID[0]}, ${MID[1]}, ${MID[2]}, ${0.35 * (1 - k)})`;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -144,7 +149,7 @@ export function CrowdField({ className }: { className?: string }) {
               const dy = p.y - q.y;
               const d2 = dx * dx + dy * dy;
               if (d2 < 30 * 30) {
-                ctx.strokeStyle = `rgba(99, 102, 241, ${0.3 * (1 - Math.sqrt(d2) / 30)})`;
+                ctx.strokeStyle = `rgba(${LOW[0]}, ${LOW[1]}, ${LOW[2]}, ${0.3 * (1 - Math.sqrt(d2) / 30)})`;
                 ctx.beginPath();
                 ctx.moveTo(p.x, p.y);
                 ctx.lineTo(q.x, q.y);
@@ -164,7 +169,7 @@ export function CrowdField({ className }: { className?: string }) {
           const dist = Math.hypot(p.x - r.x, p.y - r.y);
           if (Math.abs(dist - rad) < 14) glow = Math.max(glow, 1 - Math.abs(dist - rad) / 14);
         }
-        const c = d < 0.5 ? mix(INDIGO, VIOLET, d * 2) : mix(VIOLET, MAGENTA, (d - 0.5) * 2);
+        const c = d < 0.5 ? mix(LOW, MID, d * 2) : mix(MID, HIGH, (d - 0.5) * 2);
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r + glow * 1.6 + d * 0.8, 0, Math.PI * 2);
         const fade = Math.min(1, p.age / 60, (p.life - p.age) / 60);

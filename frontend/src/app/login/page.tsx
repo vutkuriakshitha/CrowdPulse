@@ -90,10 +90,10 @@ export default function LoginPage() {
         <svg className={styles.ekg} viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
           <defs>
             <linearGradient id="ekg-g" x1="0" x2="1">
-              <stop offset="0" stopColor="#0ea5e9" stopOpacity="0" />
-              <stop offset="0.25" stopColor="#4f46e5" />
-              <stop offset="0.7" stopColor="#7c3aed" />
-              <stop offset="1" stopColor="#c026d3" stopOpacity="0" />
+              <stop offset="0" style={{ stopColor: "rgb(var(--c-accent-3))", stopOpacity: 0 }} />
+              <stop offset="0.25" style={{ stopColor: "rgb(var(--c-accent))" }} />
+              <stop offset="0.7" style={{ stopColor: "rgb(var(--c-accent-2))" }} />
+              <stop offset="1" style={{ stopColor: "rgb(var(--c-accent-4))", stopOpacity: 0 }} />
             </linearGradient>
           </defs>
           <path

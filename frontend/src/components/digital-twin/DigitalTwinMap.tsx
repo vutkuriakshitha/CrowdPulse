@@ -110,7 +110,7 @@ export function DigitalTwinMap({
                 <polygon
                   points={poly}
                   fill={band === "none" ? `url(#hatch-${uid})` : meta.tintHex}
-                  stroke={selected ? "#4f46e5" : meta.hex}
+                  stroke={selected ? "rgb(var(--c-accent))" : meta.hex}
                   strokeWidth={selected ? 3.5 : isPeak ? 2.5 : 1.5}
                   strokeLinejoin="round"
                 />
@@ -121,7 +121,7 @@ export function DigitalTwinMap({
                   height={cardH}
                   rx={10}
                   fill="#ffffff"
-                  stroke={selected ? "#4f46e5" : "#e4e3f2"}
+                  stroke={selected ? "rgb(var(--c-accent))" : "rgb(var(--c-line))"}
                   strokeWidth={selected ? 1.5 : 1}
                 />
                 <text x={px - cardW / 2 + 10} y={py - 12} fill="#141230" fontSize={13} fontWeight={600} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">

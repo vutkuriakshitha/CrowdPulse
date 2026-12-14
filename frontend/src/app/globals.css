@@ -24,6 +24,7 @@
   --c-accent: 79 70 229;        /* indigo */
   --c-accent-2: 124 58 237;     /* violet */
   --c-accent-3: 14 165 233;     /* sky */
+  --c-accent-4: 192 38 211;     /* gradient end */
   --c-accent-soft: 238 237 255;
   --c-on-accent: 255 255 255;
 
@@ -40,10 +41,10 @@
   --c-red-tint: 254 226 226;
   --c-none-tint: 241 245 249;
 
-  --grad-brand: linear-gradient(135deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 60%, rgb(192 38 211) 100%);
+  --grad-brand: linear-gradient(135deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 60%, rgb(var(--c-accent-4)) 100%);
   --grad-spark: linear-gradient(90deg, rgb(var(--c-accent-3)), rgb(var(--c-accent)) 45%, rgb(var(--c-accent-2)));
   --shadow-card: 0 1px 2px rgb(30 27 75 / 0.04), 0 4px 16px -4px rgb(30 27 75 / 0.08);
-  --shadow-lift: 0 2px 4px rgb(30 27 75 / 0.05), 0 18px 40px -12px rgb(79 70 229 / 0.25);
+  --shadow-lift: 0 2px 4px rgb(30 27 75 / 0.05), 0 18px 40px -12px rgb(var(--c-accent) / 0.25);
 }
 
 html {
