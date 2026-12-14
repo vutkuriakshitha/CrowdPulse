@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   CrowdPulse design tokens — LIGHT THEME ONLY.
-   There is intentionally no dark theme, no [data-theme] switch and no
-   prefers-color-scheme override: the console must stay light on every page.
+   CrowdPulse design tokens. Light is the default. Dark is opt-in only, through the
+   switch in the top bar (html[data-theme="dark"], saved in localStorage "cp-theme").
+   There is no prefers-color-scheme override: the OS setting never changes the theme.
    Values are RGB triplets so Tailwind can apply opacity (see tailwind.config.js).
    ───────────────────────────────────────────────────────────────────────────── */
 :root {
@@ -40,12 +40,65 @@
   --c-orange-tint: 255 237 213;
   --c-red-tint: 254 226 226;
   --c-none-tint: 241 245 249;
+  /* Stroke colours for map outlines and chart marks. */
+  --c-green-stroke: 21 128 61;
+  --c-yellow-stroke: 202 138 4;
+  --c-orange-stroke: 234 88 12;
+  --c-red-stroke: 220 38 38;
+  --c-none-stroke: 148 163 184;
+
+  --c-line-strong: 203 213 225; /* hovered borders */
+  --c-nav: 71 85 105;           /* idle sidebar links */
+  --c-accent-hover: 30 64 175;
 
   /* The gradient is reserved for the logo and a few brand moments, never for data. */
   --grad-brand: linear-gradient(135deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 60%, rgb(var(--c-accent-4)) 100%);
   --grad-spark: linear-gradient(90deg, rgb(var(--c-accent)), rgb(var(--c-accent-4)));
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);
   --shadow-lift: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -8px rgb(15 23 42 / 0.12);
+}
+
+/* ───────────── Dark theme (opt-in) ─────────────
+   Deep navy surfaces, the same Ocean blues, brighter risk colours so every band
+   stays readable (AA) on dark cards, and dark tints behind them. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --c-canvas: 9 14 26;
+  --c-panel: 16 23 38;
+  --c-soft: 24 33 52;
+  --c-line: 37 49 71;
+  --c-ink: 230 236 245;
+  --c-mist: 148 163 184;
+  --c-accent: 59 130 246;
+  --c-accent-2: 56 189 248;
+  --c-accent-3: 147 197 253;
+  --c-accent-4: 34 211 238;
+  --c-accent-soft: 23 42 84;
+  --c-on-accent: 255 255 255;
+
+  --c-green: 74 222 128;
+  --c-yellow: 250 204 21;
+  --c-orange: 251 146 60;
+  --c-red: 248 113 113;
+  --c-none: 148 163 184;
+  --c-green-tint: 17 51 36;
+  --c-yellow-tint: 54 44 10;
+  --c-orange-tint: 61 32 14;
+  --c-red-tint: 64 22 26;
+  --c-none-tint: 30 41 59;
+  --c-green-stroke: 34 197 94;
+  --c-yellow-stroke: 234 179 8;
+  --c-orange-stroke: 249 115 22;
+  --c-red-stroke: 239 68 68;
+  --c-none-stroke: 100 116 139;
+
+  --c-line-strong: 61 77 104;
+  --c-nav: 170 182 201;
+  --c-accent-hover: 37 99 235;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -10px rgb(0 0 0 / 0.6);
 }
 
 html {
@@ -108,6 +161,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
   }
   .bg-brand { background: var(--grad-brand); }
   .bg-spark { background: rgb(var(--c-accent)); }
+  /* Smooth colour change when the theme is switched (only while switching). */
+  .theme-switching, .theme-switching * {
+    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, fill 200ms ease, stroke 200ms ease !important;
+  }
   /* Kept for markup compatibility; section titles no longer carry a decorative tick. */
   .title-tick { display: none; }
   .icon-tile {
@@ -163,7 +220,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
     box-shadow: 0 1px 2px rgb(15 23 42 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.12);
   }
   .btn-primary:hover:not(:disabled) {
-    background: rgb(30 64 175);
+    background: rgb(var(--c-accent-hover));
   }
   .btn-outline {
     border: 1px solid rgb(var(--c-line));
@@ -173,7 +230,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
   }
   .btn-outline:hover:not(:disabled) {
     background: rgb(var(--c-soft));
-    border-color: rgb(203 213 225);
+    border-color: rgb(var(--c-line-strong));
   }
   .btn-ghost {
     min-height: 2rem;
@@ -225,7 +282,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
     transition: border-color 120ms ease, box-shadow 120ms ease;
   }
   .field:hover:not(:focus):not(:disabled) {
-    border-color: rgb(203 213 225);
+    border-color: rgb(var(--c-line-strong));
   }
   .field::placeholder {
     color: rgb(var(--c-mist) / 0.7);
@@ -291,7 +348,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
     padding: 0.375rem 0.625rem;
     font-size: 0.8125rem;
     font-weight: 500;
-    color: rgb(71 85 105);
+    color: rgb(var(--c-nav));
     transition: background-color 100ms ease, color 100ms ease;
   }
   .nav-link:hover {
@@ -410,7 +467,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(203 213 225) transparent;
+  scrollbar-color: rgb(var(--c-line-strong)) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

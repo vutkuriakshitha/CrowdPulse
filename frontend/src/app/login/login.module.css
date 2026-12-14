@@ -1,8 +1,12 @@
 /* Login — light theme only. A living crowd field fills the screen, giant type on the
    left, a glass sign-in card with a rotating gradient rim on the right. */
 .page {
-  /* The sign-in page keeps its own "Ocean" colours, independent of the in-app palette. */
+  /* The sign-in page keeps its own light "Ocean" colours, independent of the in-app palette and of dark mode. */
   --c-canvas: 245 248 252;
+  --c-panel: 255 255 255;
+  --c-line-strong: 203 213 225;
+  --c-red: 185 28 28;
+  --c-red-tint: 254 226 226;
   --c-soft: 237 243 250;
   --c-line: 222 230 240;
   --c-ink: 12 25 48;

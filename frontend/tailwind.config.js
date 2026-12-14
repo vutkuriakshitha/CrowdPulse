@@ -12,6 +12,7 @@ module.exports = {
         panel: v("panel"),
         soft: v("soft"),
         line: v("line"),
+        "line-strong": v("line-strong"),
         ink: v("ink"),
         mist: v("mist"),
         accent: v("accent"),

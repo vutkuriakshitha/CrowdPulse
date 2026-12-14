@@ -5,9 +5,9 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Too
 import { fetchTrends, TrendResponse } from "@/services/api";
 import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 
-const INK = "#0f172a";
-const MIST = "#5b687c";
-const LINE = "#e4e9f0";
+const INK = "rgb(var(--c-ink))";
+const MIST = "rgb(var(--c-mist))";
+const LINE = "rgb(var(--c-line))";
 const ACCENT = "rgb(var(--c-accent-4))";
 const SCORE = "rgb(var(--c-accent))";
 
@@ -97,7 +97,7 @@ export function TrendChart({ height = 280 }: { height?: number }) {
                 <YAxis yAxisId="density" orientation="right" stroke={MIST} fontSize={11} tickLine={false} axisLine={false} width={40} />
                 <Tooltip
                   contentStyle={{
-                    background: "#ffffff",
+                    background: "rgb(var(--c-panel))",
                     border: `1px solid ${LINE}`,
                     borderRadius: 12,
                     color: INK,

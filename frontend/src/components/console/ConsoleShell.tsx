@@ -9,6 +9,7 @@ import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
 import { RiskBadge } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
+import { ThemeToggle } from "@/components/console/ThemeToggle";
 
 function useAgo(ts: number | null) {
   const [, tick] = useState(0);
@@ -238,6 +239,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
                 {ago !== null && <span className="tabular-nums text-mist">{ago}s ago</span>}
               </span>
               <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
+              <ThemeToggle />
               <Notifications />
               <UserMenu user={user} variant="avatar" />
             </div>

@@ -72,11 +72,11 @@ export function DigitalTwinMap({
         <svg viewBox={`0 0 ${width} ${height}`} className={`${heightClass} w-full`} role="img" aria-label="Venue zone map coloured by risk band">
           <defs>
             <pattern id={`grid-${uid}`} width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M24 0H0V24" fill="none" stroke="#e4e3f2" strokeWidth="1" />
+              <path d="M24 0H0V24" fill="none" stroke="rgb(var(--c-line))" strokeWidth="1" />
             </pattern>
             <pattern id={`hatch-${uid}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="8" height="8" fill="#f8fafc" />
-              <line x1="0" y1="0" x2="0" y2="8" stroke="#cbd5e1" strokeWidth="3" />
+              <rect width="8" height="8" fill="rgb(var(--c-soft))" />
+              <line x1="0" y1="0" x2="0" y2="8" stroke="rgb(var(--c-line))" strokeWidth="3" />
             </pattern>
           </defs>
           <rect x={0} y={0} width={width} height={height} fill={`url(#grid-${uid})`} />
@@ -120,14 +120,14 @@ export function DigitalTwinMap({
                   width={cardW}
                   height={cardH}
                   rx={10}
-                  fill="#ffffff"
+                  fill="rgb(var(--c-panel))"
                   stroke={selected ? "rgb(var(--c-accent))" : "rgb(var(--c-line))"}
                   strokeWidth={selected ? 1.5 : 1}
                 />
-                <text x={px - cardW / 2 + 10} y={py - 12} fill="#0f172a" fontSize={13} fontWeight={600} fontFamily="Inter, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py - 12} fill="rgb(var(--c-ink))" fontSize={13} fontWeight={600} fontFamily="Inter, system-ui, sans-serif">
                   Zone {z.zone.code}
                 </text>
-                <text x={px + cardW / 2 - 10} y={py - 12} textAnchor="end" fill={meta.textHex} fontSize={16} fontWeight={700} fontFamily="JetBrains Mono, ui-monospace, monospace">
+                <text x={px + cardW / 2 - 10} y={py - 12} textAnchor="end" fill={meta.textHex} fontSize={16} fontWeight={700} fontFamily="Inter, system-ui, sans-serif">
                   {score}
                 </text>
                 <MapShape band={band} x={px - cardW / 2 + 15} y={py + 6} />
@@ -135,7 +135,7 @@ export function DigitalTwinMap({
                   {meta.label}
                   {isPeak ? " · peak" : ""}
                 </text>
-                <text x={px - cardW / 2 + 10} y={py + 26} fill="#5b687c" fontSize={11} fontFamily="Inter, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py + 26} fill="rgb(var(--c-mist))" fontSize={11} fontFamily="Inter, system-ui, sans-serif">
                   {people}
                 </text>
               </g>
@@ -143,7 +143,7 @@ export function DigitalTwinMap({
           })}
 
           {!zones.length && (
-            <text x={width / 2} y={height / 2} textAnchor="middle" fill="#5b687c" fontSize={14} fontFamily="Inter, system-ui, sans-serif">
+            <text x={width / 2} y={height / 2} textAnchor="middle" fill="rgb(var(--c-mist))" fontSize={14} fontFamily="Inter, system-ui, sans-serif">
               Waiting for the venue layout…
             </text>
           )}

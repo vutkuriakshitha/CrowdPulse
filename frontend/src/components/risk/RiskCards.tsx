@@ -28,7 +28,7 @@ export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?:
           return (
             <details
               key={z.zone.id}
-              className="group rounded-lg border border-line bg-panel transition-colors hover:border-slate-300"
+              className="group rounded-lg border border-line bg-panel transition-colors hover:border-line-strong"
               open={band === "red" || band === "orange"}
             >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-3 hover:bg-soft/50">
