@@ -28,11 +28,6 @@ function EyeIcon({ off }: { off: boolean }) {
   );
 }
 
-const HEADLINES = [
-  { a: "See crowd risk", b: "before it becomes a crisis." },
-  { a: "Safer gatherings,", b: "decided in real time." },
-  { a: "Crowd intelligence", b: "for the moments that matter." },
-];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -45,17 +40,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Preview switches while the user chooses: ?anim=mesh|contours|horizon and ?h=1|2|3.
+  // Preview switch while the user chooses: ?anim=mesh|contours|horizon.
   const [anim, setAnim] = useState<BackdropKind>("mesh");
-  const [hl, setHl] = useState(0);
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
     const q = qs.get("anim") as BackdropKind | null;
     if (q && BACKDROPS.includes(q)) setAnim(q);
-    const hq = Number(qs.get("h"));
-    if (hq >= 1 && hq <= HEADLINES.length) setHl(hq - 1);
   }, []);
-  const H = HEADLINES[hl];
 
   useEffect(() => {
     if (getToken()) router.replace("/");
@@ -100,7 +91,7 @@ export default function LoginPage() {
           <span className={styles.kickerDot} aria-hidden /> Crowd safety platform
         </p>
         <h2 className={styles.giant}>
-          {H.a} <span className={styles.accentWord}>{H.b}</span>
+          See crowd risk <span className={styles.accentWord}>before it becomes a crisis.</span>
         </h2>
         <p className={styles.heroLead}>
           CrowdPulse counts people in CCTV footage, explains every change in risk zone by zone, and gives your control
