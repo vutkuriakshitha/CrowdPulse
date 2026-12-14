@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
-import { BACKDROPS, BackdropKind, LoginBackdrop } from "@/components/login/Backdrops";
+import { LoginBackdrop } from "@/components/login/Backdrops";
 import styles from "./login.module.css";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -40,13 +40,6 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Preview switch while the user chooses: ?anim=mesh|contours|horizon.
-  const [anim, setAnim] = useState<BackdropKind>("mesh");
-  useEffect(() => {
-    const qs = new URLSearchParams(window.location.search);
-    const q = qs.get("anim") as BackdropKind | null;
-    if (q && BACKDROPS.includes(q)) setAnim(q);
-  }, []);
 
   useEffect(() => {
     if (getToken()) router.replace("/");
@@ -73,7 +66,7 @@ export default function LoginPage() {
 
   return (
     <main className={styles.page}>
-      <LoginBackdrop key={anim} kind={anim} className={styles.field} />
+      <LoginBackdrop className={styles.field} />
       <div className={styles.wash} aria-hidden />
 
       <header className={styles.top}>
