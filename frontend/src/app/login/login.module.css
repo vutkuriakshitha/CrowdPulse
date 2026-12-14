@@ -14,6 +14,7 @@
   --c-accent-soft: 231 241 253;
   --grad-brand: linear-gradient(135deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 60%, rgb(var(--c-accent-4)) 100%);
   color-scheme: only light;
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -123,7 +124,13 @@
   border: 1px solid rgb(var(--c-red) / 0.3); background: rgb(var(--c-red-tint));
   color: rgb(var(--c-red)); border-radius: 12px; padding: 10px 12px; font-size: 14px;
 }
-.submit { width: 100%; min-height: 52px; font-size: 16px; border-radius: 16px; }
+.submit {
+  width: 100%; min-height: 52px; font-size: 16px; border-radius: 16px;
+  background: var(--grad-brand) !important;
+  box-shadow: 0 10px 24px -10px rgb(var(--c-accent) / 0.7) !important;
+}
+.submit:hover:not(:disabled) { filter: brightness(1.06); }
+.form :global(.field) { min-height: 2.75rem; border-radius: 12px; font-size: 0.95rem; }
 .note { margin-top: 18px; font-size: 13px; line-height: 1.5; color: rgb(var(--c-mist)); }
 
 /* ── motion ── */

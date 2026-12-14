@@ -328,11 +328,11 @@ export function VideoUploadPanel({
   const isDensity = lastResult?.backend === "density-map";
 
   return (
-    <div className="space-y-6">
-      <section className="panel">
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="panel xl:col-start-1">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <div>
-            <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Analyse CCTV footage</h2>
+            <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Analyse CCTV footage</h2>
             <p className="mt-0.5 text-xs text-mist">Detect people, measure each zone, then score risk and recommend actions.</p>
           </div>
           <span className="chip" title="Person detector currently loaded on the backend">
@@ -354,7 +354,7 @@ export function VideoUploadPanel({
               if (!busy) pick(e.dataTransfer.files?.[0] || null);
             }}
             className={clsx(
-              "flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+              "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
               dragOver ? "border-accent bg-accent-soft" : "border-line bg-soft/40",
             )}
           >
@@ -453,7 +453,7 @@ export function VideoUploadPanel({
           </div>
 
           {busy && (
-            <div className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-3" role="status">
+            <div className="rounded-lg border border-accent/30 bg-accent-soft px-4 py-3" role="status">
               <div className="mb-2 flex items-center gap-2 text-sm font-medium text-accent">
                 <span className="spinner" aria-hidden /> {phaseLabel}… please wait
               </div>
@@ -481,10 +481,10 @@ export function VideoUploadPanel({
       </section>
 
       {lastResult && (
-        <section className="panel overflow-hidden">
+        <section className="panel overflow-hidden xl:col-start-1">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
             <div>
-              <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Result of this analysis</h2>
+              <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Result of this analysis</h2>
               <p className="mt-0.5 text-xs text-mist">
                 {isDensity ? "Very dense crowd: counted with a density map (estimate)" : "Counted with person detection and tracking"}
               </p>
@@ -558,7 +558,7 @@ export function VideoUploadPanel({
                 {zoneEntries.map(([code, z]) => {
                   const risk = lastResult.risk_by_zone?.[code];
                   return (
-                    <div key={code} className="rounded-xl border border-line bg-panel p-3">
+                    <div key={code} className="rounded-lg border border-line bg-panel p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-ink">Zone {code}</span>
                         {risk ? <RiskBadge band={String(risk.band)} score={Number(risk.dcrs)} size="sm" /> : <RiskBadge band="none" size="sm" />}
@@ -574,7 +574,7 @@ export function VideoUploadPanel({
               </div>
             )}
 
-            <details className="rounded-xl border border-line">
+            <details className="rounded-lg border border-line">
               <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-ink">Count timeline ({(lastResult.timeline || []).length} sampled frames)</summary>
               <div className="max-h-48 overflow-auto border-t border-line px-4 py-2 font-mono text-xs text-mist">
                 {(lastResult.timeline || []).slice(0, 60).map((p) => (
@@ -594,9 +594,9 @@ export function VideoUploadPanel({
         </section>
       )}
 
-      <section className="panel">
+      <section className="panel xl:col-start-2 xl:row-span-2 xl:row-start-1">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Recent uploads</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Recent uploads</h2>
         </div>
         {!videos.length ? (
           <p className="px-5 py-6 text-sm text-mist">No videos uploaded yet.</p>

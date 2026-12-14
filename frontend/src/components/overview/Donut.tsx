@@ -25,7 +25,7 @@ export function Donut({ slices, total, caption, legendValue }: { slices: Slice[]
             })}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="font-display text-4xl font-bold leading-none text-ink">{total}</span>
+          <span className="text-3xl font-semibold leading-none tracking-tight text-ink">{total}</span>
           <span className="mt-1 text-xs text-mist">{caption}</span>
         </div>
       </div>

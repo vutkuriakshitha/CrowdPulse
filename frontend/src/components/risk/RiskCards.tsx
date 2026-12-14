@@ -16,7 +16,7 @@ export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?:
     <section className="panel">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Explainable risk</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Explainable risk</h2>
           <p className="mt-0.5 text-xs text-mist">Each score broken down into the factors that raised it</p>
         </div>
       </div>
@@ -28,10 +28,10 @@ export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?:
           return (
             <details
               key={z.zone.id}
-              className={clsx("group rounded-xl border bg-panel", m.border)}
+              className="group rounded-lg border border-line bg-panel transition-colors hover:border-slate-300"
               open={band === "red" || band === "orange"}
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-soft/50">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-3 hover:bg-soft/50">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold text-ink">
                     Zone {z.zone.code} <span className="font-normal text-mist">· {z.zone.name}</span>

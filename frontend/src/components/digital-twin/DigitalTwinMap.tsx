@@ -68,7 +68,7 @@ export function DigitalTwinMap({
 
   return (
     <div className="relative">
-      <div className="overflow-hidden rounded-xl border border-line bg-canvas">
+      <div className="overflow-hidden rounded-lg border border-line bg-canvas">
         <svg viewBox={`0 0 ${width} ${height}`} className={`${heightClass} w-full`} role="img" aria-label="Venue zone map coloured by risk band">
           <defs>
             <pattern id={`grid-${uid}`} width="24" height="24" patternUnits="userSpaceOnUse">
@@ -124,18 +124,18 @@ export function DigitalTwinMap({
                   stroke={selected ? "rgb(var(--c-accent))" : "rgb(var(--c-line))"}
                   strokeWidth={selected ? 1.5 : 1}
                 />
-                <text x={px - cardW / 2 + 10} y={py - 12} fill="#141230" fontSize={13} fontWeight={600} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py - 12} fill="#0f172a" fontSize={13} fontWeight={600} fontFamily="Inter, system-ui, sans-serif">
                   Zone {z.zone.code}
                 </text>
                 <text x={px + cardW / 2 - 10} y={py - 12} textAnchor="end" fill={meta.textHex} fontSize={16} fontWeight={700} fontFamily="JetBrains Mono, ui-monospace, monospace">
                   {score}
                 </text>
                 <MapShape band={band} x={px - cardW / 2 + 15} y={py + 6} />
-                <text x={px - cardW / 2 + 24} y={py + 10} fill={meta.textHex} fontSize={12} fontWeight={600} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 24} y={py + 10} fill={meta.textHex} fontSize={12} fontWeight={600} fontFamily="Inter, system-ui, sans-serif">
                   {meta.label}
                   {isPeak ? " · peak" : ""}
                 </text>
-                <text x={px - cardW / 2 + 10} y={py + 26} fill="#585a7a" fontSize={11} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py + 26} fill="#5b687c" fontSize={11} fontFamily="Inter, system-ui, sans-serif">
                   {people}
                 </text>
               </g>
@@ -143,7 +143,7 @@ export function DigitalTwinMap({
           })}
 
           {!zones.length && (
-            <text x={width / 2} y={height / 2} textAnchor="middle" fill="#585a7a" fontSize={14} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+            <text x={width / 2} y={height / 2} textAnchor="middle" fill="#5b687c" fontSize={14} fontFamily="Inter, system-ui, sans-serif">
               Waiting for the venue layout…
             </text>
           )}

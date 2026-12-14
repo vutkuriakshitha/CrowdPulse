@@ -5,9 +5,9 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Too
 import { fetchTrends, TrendResponse } from "@/services/api";
 import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 
-const INK = "#141230";
-const MIST = "#585a7a";
-const LINE = "#e4e3f2";
+const INK = "#0f172a";
+const MIST = "#5b687c";
+const LINE = "#e4e9f0";
 const ACCENT = "rgb(var(--c-accent-4))";
 const SCORE = "rgb(var(--c-accent))";
 
@@ -49,7 +49,7 @@ export function TrendChart({ height = 280 }: { height?: number }) {
     <section className="panel flex h-full flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Risk and density over time</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Risk and density over time</h2>
           <p className="mt-0.5 text-xs text-mist">
             {data?.zone_code ? `Zone ${data.zone_code}` : "Busiest zone"}
             {measured && data?.source ? ` · from ${data.source === "detection_run" ? "the latest analysed clip" : "stored risk snapshots"}` : ""}
@@ -79,7 +79,7 @@ export function TrendChart({ height = 280 }: { height?: number }) {
                     y1={[0, 40, 60, 80][i]}
                     y2={[40, 60, 80, 100][i]}
                     fill={BAND_META[b].tintHex}
-                    fillOpacity={0.55}
+                    fillOpacity={0.38}
                     ifOverflow="hidden"
                   />
                 ))}
@@ -87,12 +87,14 @@ export function TrendChart({ height = 280 }: { height?: number }) {
                 <XAxis
                   dataKey="t"
                   stroke={MIST}
+                  minTickGap={28}
+                  axisLine={{ stroke: LINE }}
                   fontSize={11}
                   tickLine={false}
                   tickFormatter={(v) => (typeof v === "number" ? `${v.toFixed(0)}s` : String(v))}
                 />
-                <YAxis yAxisId="score" domain={[0, 100]} stroke={MIST} fontSize={11} tickLine={false} width={34} />
-                <YAxis yAxisId="density" orientation="right" stroke={MIST} fontSize={11} tickLine={false} width={34} />
+                <YAxis yAxisId="score" domain={[0, 100]} stroke={MIST} fontSize={11} tickLine={false} axisLine={false} width={34} />
+                <YAxis yAxisId="density" orientation="right" stroke={MIST} fontSize={11} tickLine={false} axisLine={false} width={40} />
                 <Tooltip
                   contentStyle={{
                     background: "#ffffff",

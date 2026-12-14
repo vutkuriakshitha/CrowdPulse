@@ -23,7 +23,7 @@ export function ZoneRankList({
   return (
     <div className="panel flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Zones by risk</h2>
+        <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Zones by risk</h2>
         <span className="text-xs text-mist">{sorted.length} zones</span>
       </div>
       <ul className="divide-y divide-line">

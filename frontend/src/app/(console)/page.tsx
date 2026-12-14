@@ -24,7 +24,7 @@ function StatusBanner() {
   const { snap, maxRisk, peakZone, monitoredCount, openAlerts, loading } = useConsole();
   const total = snap?.zones?.length ?? 0;
 
-  if (loading && !snap) return <Skeleton className="h-[88px] w-full rounded-2xl" />;
+  if (loading && !snap) return <Skeleton className="h-[76px] w-full rounded-lg" />;
 
   const band = monitoredCount ? bandOfScore(maxRisk) : "none";
   const m = BAND_META[band];
@@ -42,16 +42,18 @@ function StatusBanner() {
       }`;
 
   return (
-    <section className={clsx("relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[20px] border px-5 py-5 shadow-card", m.tint, m.border)}>
-      <span className={clsx("absolute inset-y-0 left-0 w-1.5", m.bg)} aria-hidden />
-      <div className="flex min-w-0 items-center gap-4 pl-2">
-        <div className="relative hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-panel shadow-card sm:flex">
-          {band !== "none" && <span className={clsx("ring-current absolute inset-0 rounded-2xl", m.text)} aria-hidden />}
-          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={24} className={m.text} />
+    <section className="panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+      <div className="flex min-w-0 items-center gap-4">
+        <div className={clsx("relative hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg sm:flex", m.tint, m.text)}>
+          {band !== "none" && band !== "green" && <span className="ring-current absolute inset-0 rounded-lg" aria-hidden />}
+          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={20} />
         </div>
         <div className="min-w-0">
-          <h2 className="font-display text-xl font-bold text-ink">{headline}</h2>
-          <p className="mt-0.5 text-sm text-mist">{detail}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-ink">{headline}</h2>
+            {band !== "none" && <RiskBadge band={band} size="sm" />}
+          </div>
+          <p className="mt-0.5 text-[13px] text-mist">{detail}</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -61,7 +63,7 @@ function StatusBanner() {
           </Link>
         )}
         <Link href="/upload" className={openAlerts > 0 ? "btn-outline" : "btn-primary"}>
-          <Icon name="upload" size={16} /> Analyse a video
+          <Icon name="upload" size={15} /> Analyse a video
         </Link>
       </div>
     </section>
@@ -145,7 +147,7 @@ export default function OverviewPage() {
         <div className={clsx("panel p-5 xl:col-span-8", mapFlash && "map-flash-ring")}>
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Live venue map</h2>
+              <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Live venue map</h2>
               <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
             </div>
           </div>

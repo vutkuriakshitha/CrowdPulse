@@ -22,18 +22,16 @@ function useAgo(ts: number | null) {
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
-    <div className={clsx("flex h-[72px] items-center gap-3 px-4", collapsed && "justify-center px-2")}>
-      <div className="bg-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-on-accent shadow-glow">
-        <svg width="22" height="16" viewBox="0 0 48 34" fill="none" aria-hidden>
-          <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+    <div className={clsx("flex h-14 items-center gap-2.5 border-b border-line px-4", collapsed && "justify-center px-2")}>
+      <div className="bg-brand flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-accent shadow-glow">
+        <svg width="18" height="13" viewBox="0 0 48 34" fill="none" aria-hidden>
+          <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
       {!collapsed && (
         <div className="min-w-0 leading-tight">
-          <div className="font-display text-[17px] font-bold text-ink">
-            Crowd<span className="text-gradient">Pulse</span>
-          </div>
-          <div className="truncate text-[11px] font-medium text-mist">Crowd safety control room</div>
+          <div className="text-[15px] font-semibold tracking-tight text-ink">CrowdPulse</div>
+          <div className="truncate text-[11px] text-mist">Crowd safety control room</div>
         </div>
       )}
     </div>
@@ -45,9 +43,9 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   const { openAlerts } = useConsole();
   const current = findNav(pathname)?.item.href;
   return (
-    <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Primary">
+    <nav className="flex-1 overflow-y-auto px-3 pb-3 pt-1" aria-label="Primary">
       {NAV_GROUPS.map((g) => (
-        <div key={g.label} className="mt-4 first:mt-1">
+        <div key={g.label}>
           {!collapsed ? (
             <div className="nav-group-label">{g.label}</div>
           ) : (
@@ -64,10 +62,10 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                 aria-current={current === n.href ? "page" : undefined}
                 className={clsx("nav-link", collapsed && "justify-center px-0")}
               >
-                <Icon name={n.icon} size={17} />
+                <Icon name={n.icon} size={16} />
                 {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
                 {n.href === "/risk" && openAlerts > 0 && !collapsed && (
-                  <span className="rounded-full bg-signal-red px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white ring-2 ring-panel" aria-label={`${openAlerts} open alerts`}>
+                  <span className="rounded-full bg-signal-red px-1.5 py-px text-[11px] font-semibold text-white" aria-label={`${openAlerts} open alerts`}>
                     {openAlerts}
                   </span>
                 )}
@@ -171,12 +169,12 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <aside
         className={clsx(
           "nav-rail hidden shrink-0 flex-col transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen",
-          collapsed ? "w-[68px]" : "w-64",
+          collapsed ? "w-[64px]" : "w-60",
         )}
       >
         <Brand collapsed={collapsed} />
         <NavList collapsed={collapsed} />
-        <div className="space-y-2 border-t border-line p-3">
+        <div className="space-y-1 border-t border-line p-3">
           <button
             type="button"
             onClick={toggleCollapse}
@@ -212,76 +210,51 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1">
         {/* ── header ── */}
         <header className="topbar sticky top-0 z-30">
-          <div className="flex h-16 items-center gap-3 px-4 md:px-6">
+          <div className="flex h-14 items-center gap-3 px-4 md:px-8">
             <button type="button" onClick={() => setDrawer(true)} className="btn-ghost !px-2 md:hidden" aria-label="Open menu">
               <Icon name="menu" size={18} />
             </button>
 
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm text-mist">
-                <span className="hidden sm:inline">{found?.group || "Console"}</span>
-                <span className="mx-2 hidden text-line sm:inline">/</span>
-                <span className="font-semibold text-ink">{found?.item.label || "Page"}</span>
-              </div>
-            </div>
+            <nav className="min-w-0 flex-1 truncate text-[13px] text-mist" aria-label="Breadcrumb">
+              <span className="hidden sm:inline">{found?.group || "Console"}</span>
+              <span className="mx-2 hidden text-line sm:inline">/</span>
+              <span className="font-medium text-ink">{found?.item.label || "Page"}</span>
+            </nav>
 
             <div className="flex items-center gap-2">
               <div
-                className="hidden items-center gap-2 rounded-full border border-accent/20 bg-accent-soft/70 px-3 py-1.5 text-sm font-medium text-ink lg:flex"
+                className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-[13px] text-ink shadow-card lg:flex"
                 title="Active venue"
               >
-                <Icon name="pin" size={14} className="text-accent" />
-                <span className="max-w-[200px] truncate">{venue?.name || "Loading venue…"}</span>
+                <Icon name="pin" size={14} className="text-mist" />
+                <span className="max-w-[220px] truncate font-medium">{venue?.name || "Loading venue…"}</span>
               </div>
-              <span className="chip !hidden sm:!inline-flex" title={live ? "Receiving live data" : "Data is stale or the backend is unreachable"}>
-                <span className={clsx("h-2 w-2 rounded-full", live ? "live-dot" : "bg-signal-orange")} />
-                <span className="font-medium text-ink">{live ? "Live" : ago === null ? "Connecting" : "Stale"}</span>
-                {ago !== null && <span className="tabular-nums">· {ago}s ago</span>}
+              <span
+                className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-[13px] shadow-card sm:inline-flex"
+                title={`${live ? "Receiving live data" : "Data is stale or the backend is unreachable"} · API ${apiOk ? "online" : "offline"}`}
+              >
+                <span className={clsx("h-2 w-2 rounded-full", live ? "live-dot" : apiOk ? "bg-signal-orange" : "bg-signal-red")} />
+                <span className="font-medium text-ink">{live ? "Live" : !apiOk ? "API offline" : ago === null ? "Connecting" : "Stale"}</span>
+                {ago !== null && <span className="tabular-nums text-mist">{ago}s ago</span>}
               </span>
-              <span className="chip !hidden md:!inline-flex" title="Backend API">
-                <span className={clsx("h-2 w-2 rounded-full", apiOk ? "bg-signal-green" : "bg-signal-red")} />
-                API {apiOk ? "online" : "offline"}
-              </span>
+              <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
               <Notifications />
               <UserMenu user={user} variant="avatar" />
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
+        <main className="mx-auto max-w-[1400px] px-4 py-6 md:px-8 md:py-7">
           {error && (
-            <p role="alert" className="mb-5 rounded-xl border border-signal-orange/30 bg-tint-orange px-4 py-3 text-sm text-signal-orange">
+            <p role="alert" className="mb-5 rounded-lg border border-signal-orange/30 bg-tint-orange px-4 py-3 text-sm text-signal-orange">
               {error}
             </p>
           )}
           {found && (
-            <section key={found.item.href} className="hero fx-enter mb-7 px-6 py-6 md:px-8">
-              <div className="hero-grid" aria-hidden />
-              <svg
-                className="float-slow pointer-events-none absolute -right-4 top-5 hidden h-28 w-[440px] text-accent/25 md:block"
-                viewBox="0 0 420 110"
-                fill="none"
-                aria-hidden
-              >
-                <path
-                  d="M0 62h90l14-30 22 64 24-90 24 92 18-56 12 20h216"
-                  stroke="currentColor"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <div className="relative flex flex-wrap items-end justify-between gap-4">
-                <div className="min-w-0 max-w-2xl">
-                  <div className="eyebrow mb-2 flex items-center gap-2">
-                    <span className="bg-spark h-1.5 w-6 rounded-full" aria-hidden />
-                    {found.group}
-                  </div>
-                  <h1 className="font-display text-3xl font-bold leading-tight text-ink md:text-[38px]">{found.item.title}</h1>
-                  <p className="mt-2 text-sm text-mist md:text-[15px]">{found.item.description}</p>
-                </div>
-              </div>
-            </section>
+            <div key={found.item.href} className="fx-enter mb-6">
+              <h1 className="text-2xl font-semibold tracking-tight text-ink">{found.item.title}</h1>
+              <p className="mt-1 text-sm text-mist">{found.item.description}</p>
+            </div>
           )}
           <div className="fx-enter">{children}</div>
         </main>
