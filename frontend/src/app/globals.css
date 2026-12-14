@@ -58,47 +58,108 @@
   --shadow-lift: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -8px rgb(15 23 42 / 0.12);
 }
 
-/* ───────────── Dark theme (opt-in) ─────────────
-   Deep navy surfaces, the same Ocean blues, brighter risk colours so every band
-   stays readable (AA) on dark cards, and dark tints behind them. */
+/* ───────────── Dark theme (opt-in): "Deep Ocean frame" ─────────────
+   A deep ocean-blue frame (page background and sidebar) wraps the content, which sits on
+   a rounded light sheet. Content colours stay light, so every risk colour keeps its
+   tested contrast. Brand moments (status banner, featured KPI, icon tiles) are filled. */
 :root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --c-canvas: 9 14 26;
-  --c-panel: 16 23 38;
-  --c-soft: 24 33 52;
-  --c-line: 37 49 71;
-  --c-ink: 230 236 245;
-  --c-mist: 148 163 184;
-  --c-accent: 59 130 246;
-  --c-accent-2: 56 189 248;
-  --c-accent-3: 147 197 253;
-  --c-accent-4: 34 211 238;
-  --c-accent-soft: 23 42 84;
-  --c-on-accent: 255 255 255;
-
-  --c-green: 74 222 128;
-  --c-yellow: 250 204 21;
-  --c-orange: 251 146 60;
-  --c-red: 248 113 113;
-  --c-none: 148 163 184;
-  --c-green-tint: 17 51 36;
-  --c-yellow-tint: 54 44 10;
-  --c-orange-tint: 61 32 14;
-  --c-red-tint: 64 22 26;
-  --c-none-tint: 30 41 59;
-  --c-green-stroke: 34 197 94;
-  --c-yellow-stroke: 234 179 8;
-  --c-orange-stroke: 249 115 22;
-  --c-red-stroke: 239 68 68;
-  --c-none-stroke: 100 116 139;
-
-  --c-line-strong: 61 77 104;
-  --c-nav: 170 182 201;
-  --c-accent-hover: 37 99 235;
-
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -10px rgb(0 0 0 / 0.6);
+  --c-frame: 8 47 73;           /* deep ocean */
+  --c-frame-2: 12 74 110;       /* lighter ocean for gradients */
+  --c-canvas: 240 245 249;      /* the content sheet */
+  --c-soft: 234 241 246;
+  --grad-frame: linear-gradient(135deg, rgb(var(--c-frame)) 0%, rgb(var(--c-frame-2)) 100%);
+}
+:root[data-theme="dark"],
+:root[data-theme="dark"] body {
+  background: rgb(var(--c-frame));
+}
+:root[data-theme="dark"] body {
+  background: radial-gradient(1200px 700px at 0% 0%, rgb(var(--c-frame-2)), rgb(var(--c-frame)) 70%) fixed;
+}
+/* The sidebar sits on the frame: scope light-on-dark values to it. */
+:root[data-theme="dark"] .nav-rail {
+  --c-ink: 255 255 255;
+  --c-mist: 167 199 219;
+  --c-nav: 203 224 236;
+  --c-line: 31 82 112;
+  --c-soft: 20 71 101;
+  --c-panel: 14 62 92;
+  --c-accent-soft: 255 255 255;
+  background: transparent;
+  border-right: 0;
+}
+:root[data-theme="dark"] aside.nav-rail.absolute {
+  background: var(--grad-frame);
+}
+:root[data-theme="dark"] .nav-link[aria-current="page"] {
+  box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.35);
+}
+:root[data-theme="dark"] .nav-link[aria-current="page"]::before {
+  display: none;
+}
+:root[data-theme="dark"] .nav-link[aria-current="page"] svg {
+  color: rgb(var(--c-accent));
+}
+/* Content sheet. overflow: clip (not hidden) keeps the sticky top bar working. */
+:root[data-theme="dark"] .app-sheet {
+  margin: 10px 10px 10px 0;
+  min-height: calc(100vh - 20px);
+  border-radius: 22px;
+  background: rgb(var(--c-canvas));
+  overflow: clip;
+  box-shadow: 0 20px 50px -20px rgb(0 0 0 / 0.45);
+}
+@media (max-width: 767px) {
+  :root[data-theme="dark"] .app-sheet { margin: 8px; }
+}
+:root[data-theme="dark"] .topbar {
+  background: rgb(var(--c-canvas) / 0.85);
+  border-bottom-color: transparent;
+}
+:root[data-theme="dark"] .panel {
+  border-color: rgb(var(--c-line) / 0.7);
+  border-radius: 16px;
+}
+/* Filled brand moments. */
+:root[data-theme="dark"] .icon-tile {
+  background: var(--grad-frame);
+  color: rgb(255 255 255);
+}
+:root[data-theme="dark"] .status-hero {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  background: var(--grad-frame);
+  --c-ink: 255 255 255;
+  --c-mist: 186 214 230;
+  box-shadow: 0 16px 36px -18px rgb(var(--c-frame) / 0.9);
+}
+:root[data-theme="dark"] .status-hero .btn-primary {
+  background: rgb(255 255 255);
+  color: rgb(var(--c-frame));
+}
+:root[data-theme="dark"] .status-hero .btn-outline {
+  background: transparent;
+  color: rgb(255 255 255);
+  border-color: rgb(255 255 255 / 0.4);
+}
+:root[data-theme="dark"] .status-hero-line { display: block; }
+.status-hero-line { display: none; }
+:root[data-theme="dark"] .kpi-featured {
+  border: 0;
+  background: var(--grad-frame);
+  --c-ink: 255 255 255;
+  --c-mist: 186 214 230;
+  box-shadow: 0 16px 36px -18px rgb(var(--c-frame) / 0.9);
+}
+:root[data-theme="dark"] .kpi-featured .icon-tile {
+  background: rgb(255 255 255 / 0.14);
+}
+:root[data-theme="dark"] .empty-icon {
+  border: 0;
+  background: var(--grad-frame);
+  color: rgb(255 255 255);
+  box-shadow: 0 10px 24px -12px rgb(var(--c-frame) / 0.9);
 }
 
 html {
@@ -474,4 +535,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress {
   .live-dot, .fx-enter, .fx-stagger > *, .map-flash-ring, .ring-pulse, .ring-current, .skeleton, .spinner {
     animation: none !important;
   }
+}
+
+/* Dark frame: the shell root paints the deep ocean frame behind the sidebar. */
+:root[data-theme="dark"] .app-shell,
+:root[data-theme="dark"] body {
+  background: radial-gradient(120% 80% at 0% 0%, rgb(var(--c-frame-2)) 0%, rgb(var(--c-frame)) 55%, rgb(6 36 58) 100%) fixed;
 }

@@ -42,8 +42,11 @@ function StatusBanner() {
       }`;
 
   return (
-    <section className="panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-      <div className="flex min-w-0 items-center gap-4">
+    <section className="panel status-hero flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+      <svg className="status-hero-line pointer-events-none absolute right-40 top-1/2 h-24 w-[420px] -translate-y-1/2 text-white/15" viewBox="0 0 420 100" fill="none" aria-hidden>
+        <path d="M0 58h150l14-30 22 62 24-84 24 86 18-52 12 18h156" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <div className="relative flex min-w-0 items-center gap-4">
         <div className={clsx("relative hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg sm:flex", m.tint, m.text)}>
           {band !== "none" && band !== "green" && <span className="ring-current absolute inset-0 rounded-lg" aria-hidden />}
           <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={20} />
@@ -56,7 +59,7 @@ function StatusBanner() {
           <p className="mt-0.5 text-[13px] text-mist">{detail}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="relative flex flex-wrap items-center gap-2">
         {openAlerts > 0 && (
           <Link href="/risk" className="btn-primary">
             Review {openAlerts} alert{openAlerts > 1 ? "s" : ""}
@@ -116,6 +119,7 @@ export default function OverviewPage() {
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Key figures">
         <Kpi
+          featured
           label={proof ? "People in the analysed video" : "People in monitored zones"}
           value={loading && !snap ? "—" : peopleInView.toLocaleString()}
           sub={

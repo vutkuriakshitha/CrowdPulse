@@ -4,12 +4,11 @@ import { useEffect, useState } from "react";
 
 import { THEME_KEY as KEY, Theme } from "@/components/console/theme";
 
-/** Applies a theme to <html>. Light keeps "only light" so Chrome's forced dark mode can't invert it. */
+/** Applies a theme to <html>. Content stays on light surfaces in both, so color-scheme stays "only light". */
 export function applyTheme(t: Theme) {
   const el = document.documentElement;
   if (t === "dark") el.dataset.theme = "dark";
   else delete el.dataset.theme;
-  el.style.colorScheme = t === "dark" ? "dark" : "only light";
 }
 
 export function ThemeToggle() {

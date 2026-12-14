@@ -165,7 +165,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const live = apiOk && !stale && !error;
 
   return (
-    <div className="min-h-screen bg-canvas md:flex">
+    <div className="app-shell min-h-screen bg-canvas md:flex">
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
@@ -208,7 +208,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
+      <div className="app-sheet min-w-0 flex-1">
         {/* ── header ── */}
         <header className="topbar sticky top-0 z-30">
           <div className="flex h-14 items-center gap-3 px-4 md:px-8">

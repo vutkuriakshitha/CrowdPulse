@@ -224,7 +224,7 @@ export function Section({
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-panel text-mist shadow-card">
+      <div className="empty-icon mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-panel text-mist shadow-card">
         <svg width="20" height="14" viewBox="0 0 48 34" fill="none" aria-hidden>
           <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -242,16 +242,19 @@ export function Kpi({
   sub,
   tone,
   icon,
+  featured,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
   tone?: Band | "accent";
   icon?: ReactNode;
+  /** Filled card in the dark theme; looks like the others in light. */
+  featured?: boolean;
 }) {
   const valueTone = tone === "accent" ? "text-accent" : tone && tone !== "none" ? BAND_META[tone].text : "text-ink";
   return (
-    <div className="panel panel-hover px-5 py-4">
+    <div className={clsx("panel panel-hover px-5 py-4", featured && "kpi-featured")}>
       <div className="flex items-center justify-between gap-2">
         <div className="text-[13px] font-medium text-mist">{label}</div>
         {icon && <div className="icon-tile h-8 w-8">{icon}</div>}
