@@ -28,6 +28,12 @@ function EyeIcon({ off }: { off: boolean }) {
   );
 }
 
+const HEADLINES = [
+  { a: "See crowd risk", b: "before it becomes a crisis." },
+  { a: "Safer gatherings,", b: "decided in real time." },
+  { a: "Crowd intelligence", b: "for the moments that matter." },
+];
+
 export default function LoginPage() {
   const router = useRouter();
   const userRef = useRef<HTMLInputElement>(null);
@@ -39,12 +45,17 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Background animation; ?anim=crowd|aurora|radar|waves previews the others.
-  const [anim, setAnim] = useState<BackdropKind>("crowd");
+  // Preview switches while the user chooses: ?anim=mesh|contours|horizon and ?h=1|2|3.
+  const [anim, setAnim] = useState<BackdropKind>("mesh");
+  const [hl, setHl] = useState(0);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("anim") as BackdropKind | null;
+    const qs = new URLSearchParams(window.location.search);
+    const q = qs.get("anim") as BackdropKind | null;
     if (q && BACKDROPS.includes(q)) setAnim(q);
+    const hq = Number(qs.get("h"));
+    if (hq >= 1 && hq <= HEADLINES.length) setHl(hq - 1);
   }, []);
+  const H = HEADLINES[hl];
 
   useEffect(() => {
     if (getToken()) router.replace("/");
@@ -86,32 +97,20 @@ export default function LoginPage() {
 
       <section className={styles.hero} aria-label="About CrowdPulse">
         <p className={styles.kickerBig}>
-          <span className={styles.kickerDot} aria-hidden /> AI crowd safety · built for huge gatherings
+          <span className={styles.kickerDot} aria-hidden /> Crowd safety platform
         </p>
         <h2 className={styles.giant}>
-          <span className={styles.line1}>Every crowd</span>
-          <span className={styles.line2}>
-            has a <span className={styles.pulseWord}>pulse.</span>
-          </span>
+          {H.a} <span className={styles.accentWord}>{H.b}</span>
         </h2>
-        <svg className={styles.ekg} viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
-          <defs>
-            <linearGradient id="ekg-g" x1="0" x2="1">
-              <stop offset="0" style={{ stopColor: "rgb(var(--c-accent-3))", stopOpacity: 0 }} />
-              <stop offset="0.25" style={{ stopColor: "rgb(var(--c-accent))" }} />
-              <stop offset="0.7" style={{ stopColor: "rgb(var(--c-accent-2))" }} />
-              <stop offset="1" style={{ stopColor: "rgb(var(--c-accent-4))", stopOpacity: 0 }} />
-            </linearGradient>
-          </defs>
-          <path
-            className={styles.ekgPath}
-            d="M0 70 H360 l22 -40 30 84 36 -110 34 112 24 -66 18 20 H760 l14 -22 20 44 22 -50 18 28 H1200"
-          />
-        </svg>
         <p className={styles.heroLead}>
-          Watch it, read it, act on it. CrowdPulse counts people in CCTV footage, explains every rise in risk zone by zone,
-          and tells your team what to do next.
+          CrowdPulse counts people in CCTV footage, explains every change in risk zone by zone, and gives your control
+          room clear, logged actions.
         </p>
+        <ul className={styles.facts}>
+          <li>Explainable risk scores</li>
+          <li>Every decision logged</li>
+          <li>What-if planning</li>
+        </ul>
       </section>
 
       <section className={styles.cardWrap} aria-labelledby="login-title">
@@ -202,16 +201,6 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <div className={styles.ticker} aria-hidden>
-        <div className={styles.tickerTrack}>
-          {[0, 1].map((k) => (
-            <span key={k}>
-              People counting <i>✦</i> Explainable risk <i>✦</i> Live venue map <i>✦</i> Decision queue <i>✦</i> What-if
-              simulation <i>✦</i> Incident reports <i>✦</i>{" "}
-            </span>
-          ))}
-        </div>
-      </div>
     </main>
   );
 }
