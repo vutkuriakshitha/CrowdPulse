@@ -16,7 +16,7 @@ export function RiskCards({ zones, limit = 3 }: { zones: TwinZoneCard[]; limit?:
     <section className="panel">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Explainable risk</h2>
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Explainable risk</h2>
           <p className="mt-0.5 text-xs text-mist">Each score broken down into the factors that raised it</p>
         </div>
       </div>

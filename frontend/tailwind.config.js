@@ -16,6 +16,8 @@ module.exports = {
         mist: v("mist"),
         accent: v("accent"),
         "accent-soft": v("accent-soft"),
+        "accent-2": v("accent-2"),
+        "accent-3": v("accent-3"),
         "on-accent": v("on-accent"),
         signal: {
           green: v("green"),
@@ -33,12 +35,14 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
-        mono: ["IBM Plex Mono", "ui-monospace", "Consolas", "monospace"],
+        sans: ["Plus Jakarta Sans", "Segoe UI", "system-ui", "sans-serif"],
+        display: ["Space Grotesk", "Plus Jakarta Sans", "Segoe UI", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "Consolas", "monospace"],
       },
       boxShadow: {
-        card: "0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03)",
-        pop: "0 12px 32px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.06)",
+        card: "0 1px 2px rgb(30 27 75 / 0.04), 0 4px 16px -4px rgb(30 27 75 / 0.08)",
+        pop: "0 16px 40px rgb(30 27 75 / 0.14), 0 2px 6px rgb(30 27 75 / 0.06)",
+        glow: "0 10px 30px -10px rgb(79 70 229 / 0.55)",
       },
     },
   },

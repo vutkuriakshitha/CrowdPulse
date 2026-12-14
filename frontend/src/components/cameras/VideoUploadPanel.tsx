@@ -332,7 +332,7 @@ export function VideoUploadPanel({
       <section className="panel">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <div>
-            <h2 className="text-[15px] font-semibold text-ink">Analyse CCTV footage</h2>
+            <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Analyse CCTV footage</h2>
             <p className="mt-0.5 text-xs text-mist">Detect people, measure each zone, then score risk and recommend actions.</p>
           </div>
           <span className="chip" title="Person detector currently loaded on the backend">
@@ -484,7 +484,7 @@ export function VideoUploadPanel({
         <section className="panel overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
             <div>
-              <h2 className="text-[15px] font-semibold text-ink">Result of this analysis</h2>
+              <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Result of this analysis</h2>
               <p className="mt-0.5 text-xs text-mist">
                 {isDensity ? "Very dense crowd: counted with a density map (estimate)" : "Counted with person detection and tracking"}
               </p>
@@ -563,7 +563,7 @@ export function VideoUploadPanel({
                         <span className="text-sm font-semibold text-ink">Zone {code}</span>
                         {risk ? <RiskBadge band={String(risk.band)} score={Number(risk.dcrs)} size="sm" /> : <RiskBadge band="none" size="sm" />}
                       </div>
-                      <div className="mt-2 font-mono text-2xl font-semibold text-ink">{z.latest_count}</div>
+                      <div className="mt-2 font-display text-3xl font-semibold text-ink">{z.latest_count}</div>
                       <div className="text-xs text-mist">people (latest frame)</div>
                       <div className="mt-2 text-xs text-mist">
                         {Number(z.density ?? 0).toFixed(2)} /m² · {Number(z.mean_speed ?? 0).toFixed(2)} m/s
@@ -596,7 +596,7 @@ export function VideoUploadPanel({
 
       <section className="panel">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-ink">Recent uploads</h2>
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Recent uploads</h2>
         </div>
         {!videos.length ? (
           <p className="px-5 py-6 text-sm text-mist">No videos uploaded yet.</p>

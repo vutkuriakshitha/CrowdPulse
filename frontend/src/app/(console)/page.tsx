@@ -16,8 +16,8 @@ import { Donut } from "@/components/overview/Donut";
 import { PipelineSteps, Step } from "@/components/overview/PipelineSteps";
 import { RecentActivity } from "@/components/overview/RecentActivity";
 
-// Neutral shades of the one accent colour: risk colours stay reserved for risk bands.
-const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent) / 0.65)", "rgb(var(--c-accent) / 0.4)", "rgb(var(--c-mist) / 0.55)"];
+// Brand hues only (indigo, violet, sky, grey): risk colours stay reserved for risk bands.
+const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent-2))", "rgb(var(--c-accent-3))", "rgb(var(--c-mist) / 0.45)"];
 
 /** One sentence that tells the operator the state of the venue right now. */
 function StatusBanner() {
@@ -42,13 +42,15 @@ function StatusBanner() {
       }`;
 
   return (
-    <section className={clsx("flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-5 py-4", m.tint, m.border)}>
-      <div className="flex min-w-0 items-center gap-4">
-        <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-panel sm:flex">
-          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={22} className={m.text} />
+    <section className={clsx("relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[20px] border px-5 py-5 shadow-card", m.tint, m.border)}>
+      <span className={clsx("absolute inset-y-0 left-0 w-1.5", m.bg)} aria-hidden />
+      <div className="flex min-w-0 items-center gap-4 pl-2">
+        <div className="relative hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-panel shadow-card sm:flex">
+          {band !== "none" && <span className={clsx("ring-current absolute inset-0 rounded-2xl", m.text)} aria-hidden />}
+          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={24} className={m.text} />
         </div>
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-ink">{headline}</h2>
+          <h2 className="font-display text-xl font-bold text-ink">{headline}</h2>
           <p className="mt-0.5 text-sm text-mist">{detail}</p>
         </div>
       </div>
@@ -103,7 +105,7 @@ export default function OverviewPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="fx-stagger space-y-6">
       <StatusBanner />
 
       <Section title="Analysis progress" hint="From camera footage to your decision">
@@ -143,7 +145,7 @@ export default function OverviewPage() {
         <div className={clsx("panel p-5 xl:col-span-8", mapFlash && "map-flash-ring")}>
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-semibold text-ink">Live venue map</h2>
+              <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Live venue map</h2>
               <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
             </div>
           </div>

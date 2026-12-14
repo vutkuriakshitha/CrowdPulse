@@ -11,7 +11,7 @@ export default function RiskPage() {
   const { snap, onAlertAcked, bands } = useConsole();
   const [logKey, setLogKey] = useState(0);
   return (
-    <div className="space-y-6">
+    <div className="fx-stagger space-y-6">
       <div className="panel flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <p className="text-sm text-mist">Risk score bands used across CrowdPulse:</p>
         <RiskLegend counts={bands} />

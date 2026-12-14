@@ -72,7 +72,7 @@ export function DigitalTwinMap({
         <svg viewBox={`0 0 ${width} ${height}`} className={`${heightClass} w-full`} role="img" aria-label="Venue zone map coloured by risk band">
           <defs>
             <pattern id={`grid-${uid}`} width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M24 0H0V24" fill="none" stroke="#e2e8f0" strokeWidth="1" />
+              <path d="M24 0H0V24" fill="none" stroke="#e4e3f2" strokeWidth="1" />
             </pattern>
             <pattern id={`hatch-${uid}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="8" height="8" fill="#f8fafc" />
@@ -110,7 +110,7 @@ export function DigitalTwinMap({
                 <polygon
                   points={poly}
                   fill={band === "none" ? `url(#hatch-${uid})` : meta.tintHex}
-                  stroke={selected ? "#0f766e" : meta.hex}
+                  stroke={selected ? "#4f46e5" : meta.hex}
                   strokeWidth={selected ? 3.5 : isPeak ? 2.5 : 1.5}
                   strokeLinejoin="round"
                 />
@@ -121,21 +121,21 @@ export function DigitalTwinMap({
                   height={cardH}
                   rx={10}
                   fill="#ffffff"
-                  stroke={selected ? "#0f766e" : "#dfe4eb"}
+                  stroke={selected ? "#4f46e5" : "#e4e3f2"}
                   strokeWidth={selected ? 1.5 : 1}
                 />
-                <text x={px - cardW / 2 + 10} y={py - 12} fill="#0f172a" fontSize={13} fontWeight={600} fontFamily="IBM Plex Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py - 12} fill="#141230" fontSize={13} fontWeight={600} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
                   Zone {z.zone.code}
                 </text>
-                <text x={px + cardW / 2 - 10} y={py - 12} textAnchor="end" fill={meta.textHex} fontSize={16} fontWeight={700} fontFamily="IBM Plex Mono, ui-monospace, monospace">
+                <text x={px + cardW / 2 - 10} y={py - 12} textAnchor="end" fill={meta.textHex} fontSize={16} fontWeight={700} fontFamily="JetBrains Mono, ui-monospace, monospace">
                   {score}
                 </text>
                 <MapShape band={band} x={px - cardW / 2 + 15} y={py + 6} />
-                <text x={px - cardW / 2 + 24} y={py + 10} fill={meta.textHex} fontSize={12} fontWeight={600} fontFamily="IBM Plex Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 24} y={py + 10} fill={meta.textHex} fontSize={12} fontWeight={600} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
                   {meta.label}
                   {isPeak ? " · peak" : ""}
                 </text>
-                <text x={px - cardW / 2 + 10} y={py + 26} fill="#526072" fontSize={11} fontFamily="IBM Plex Sans, system-ui, sans-serif">
+                <text x={px - cardW / 2 + 10} y={py + 26} fill="#585a7a" fontSize={11} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
                   {people}
                 </text>
               </g>
@@ -143,7 +143,7 @@ export function DigitalTwinMap({
           })}
 
           {!zones.length && (
-            <text x={width / 2} y={height / 2} textAnchor="middle" fill="#526072" fontSize={14} fontFamily="IBM Plex Sans, system-ui, sans-serif">
+            <text x={width / 2} y={height / 2} textAnchor="middle" fill="#585a7a" fontSize={14} fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
               Waiting for the venue layout…
             </text>
           )}

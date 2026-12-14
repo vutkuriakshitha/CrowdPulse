@@ -39,7 +39,7 @@ export function DetectionProofPlayer({ annotatedUrl, previewUrl, maxCount, uniqu
     return (
       <section className="panel">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-ink">Detection evidence</h2>
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Detection evidence</h2>
         </div>
         <Empty title="No analysed footage yet" action={<Link href="/upload" className="btn-primary">Upload a video</Link>}>
           After a clip is analysed, the annotated video (a numbered box on each person, or a density heatmap for very
@@ -56,7 +56,7 @@ export function DetectionProofPlayer({ annotatedUrl, previewUrl, maxCount, uniqu
     <section className="panel overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-ink">Detection evidence</h2>
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Detection evidence</h2>
           <p className="mt-0.5 truncate text-xs text-mist">{filename || "CCTV clip"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

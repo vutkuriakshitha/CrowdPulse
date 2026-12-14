@@ -209,10 +209,10 @@ export function Section({
 }) {
   return (
     <section className={clsx("panel", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/80 px-5 py-4">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-          {hint && <p className="mt-0.5 text-xs text-mist">{hint}</p>}
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />{title}</h2>
+          {hint && <p className="mt-1 pl-[0.8rem] text-xs text-mist">{hint}</p>}
         </div>
         {action}
       </div>
@@ -224,13 +224,16 @@ export function Section({
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-soft text-mist">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 8v4M12 16h.01" strokeLinecap="round" />
-        </svg>
+      <div className="relative mb-4 flex h-16 w-16 items-center justify-center">
+        <span className="absolute inset-0 rounded-full bg-brand opacity-[0.12]" aria-hidden />
+        <span className="absolute inset-2 rounded-full border border-dashed border-accent/30" aria-hidden />
+        <span className="icon-tile relative h-9 w-9 !rounded-full bg-panel">
+          <svg width="20" height="14" viewBox="0 0 48 34" fill="none" aria-hidden>
+            <path className="pulse-line" d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
       </div>
-      <div className="text-sm font-semibold text-ink">{title}</div>
+      <div className="font-display text-[15px] font-semibold text-ink">{title}</div>
       {children && <p className="mt-1 max-w-sm text-sm text-mist">{children}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -250,17 +253,23 @@ export function Kpi({
   tone?: Band | "accent";
   icon?: ReactNode;
 }) {
-  const valueTone = tone === "accent" ? "text-accent" : tone ? BAND_META[tone].text : "text-ink";
+  const valueTone = tone === "accent" ? "text-gradient" : tone ? BAND_META[tone].text : "text-ink";
+  const bar = tone && tone !== "accent" && tone !== "none" ? BAND_META[tone].bg : "bg-spark";
   return (
-    <div className="panel px-5 py-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-medium text-mist">{label}</div>
-        {icon && <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">{icon}</div>}
+    <div className="panel panel-hover overflow-hidden px-5 pb-5 pt-6">
+      <span className={clsx("absolute inset-x-0 top-0 h-1", bar)} aria-hidden />
+      <span
+        className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-brand opacity-[0.07] blur-xl"
+        aria-hidden
+      />
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-mist">{label}</div>
+        {icon && <div className="icon-tile h-10 w-10">{icon}</div>}
       </div>
-      <div className={clsx("mt-2 font-mono text-[28px] font-semibold leading-none tracking-tight tabular-nums", valueTone)}>
+      <div className={clsx("relative mt-3 font-display text-[40px] font-bold leading-none tracking-tight tabular-nums", valueTone)}>
         {value}
       </div>
-      {sub && <div className="mt-2 text-xs text-mist">{sub}</div>}
+      {sub && <div className="relative mt-3 text-xs text-mist">{sub}</div>}
     </div>
   );
 }
@@ -279,7 +288,7 @@ export function Notice({
     error: "border-signal-red/30 bg-tint-red text-signal-red",
   }[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={clsx("rounded-xl border px-4 py-3 text-sm", cls)}>
+    <div role={tone === "error" ? "alert" : "status"} className={clsx("rounded-2xl border px-4 py-3 text-sm", cls)}>
       {children}
     </div>
   );

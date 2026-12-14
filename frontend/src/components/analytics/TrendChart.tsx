@@ -5,11 +5,11 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Too
 import { fetchTrends, TrendResponse } from "@/services/api";
 import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 
-const INK = "#0f172a";
-const MIST = "#526072";
-const LINE = "#e2e8f0";
-const ACCENT = "#0f766e";
-const SCORE = "#c2410c";
+const INK = "#141230";
+const MIST = "#585a7a";
+const LINE = "#e4e3f2";
+const ACCENT = "#0284c7";
+const SCORE = "#6d28d9";
 
 /** Risk score and density over time for the busiest zone, with the four risk bands shaded behind. */
 export function TrendChart({ height = 280 }: { height?: number }) {
@@ -49,7 +49,7 @@ export function TrendChart({ height = 280 }: { height?: number }) {
     <section className="panel flex h-full flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Risk and density over time</h2>
+          <h2 className="font-display text-[16px] font-semibold text-ink"><span className="title-tick" aria-hidden />Risk and density over time</h2>
           <p className="mt-0.5 text-xs text-mist">
             {data?.zone_code ? `Zone ${data.zone_code}` : "Busiest zone"}
             {measured && data?.source ? ` · from ${data.source === "detection_run" ? "the latest analysed clip" : "stored risk snapshots"}` : ""}
@@ -97,10 +97,10 @@ export function TrendChart({ height = 280 }: { height?: number }) {
                   contentStyle={{
                     background: "#ffffff",
                     border: `1px solid ${LINE}`,
-                    borderRadius: 10,
+                    borderRadius: 12,
                     color: INK,
                     fontSize: 12,
-                    boxShadow: "0 8px 24px rgb(15 23 42 / 0.1)",
+                    boxShadow: "0 8px 24px rgb(30 27 75 / 0.14)",
                   }}
                   labelFormatter={(v) => (typeof v === "number" ? `t = ${v.toFixed(1)} s` : String(v))}
                   formatter={(value: number, name: string) => [Number(value).toFixed(2), name]}

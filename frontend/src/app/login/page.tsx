@@ -111,14 +111,17 @@ export default function LoginPage() {
         <div className={styles.brand}>
           <Logo />
           <div>
-            <div className={styles.brandName}>CrowdPulse</div>
+            <div className={styles.brandName}>
+              Crowd<span className="text-gradient">Pulse</span>
+            </div>
             <div className={styles.brandSub}>Crowd safety control room</div>
           </div>
         </div>
 
         <div className={styles.formWrap}>
+          <div className={`eyebrow ${styles.kicker}`}>Control room access</div>
           <h1 id="login-title" className={styles.title}>
-            Sign in
+            Welcome back
           </h1>
           <p className={styles.lead}>Use your control-room account to monitor crowd density and respond to risk alerts.</p>
 
@@ -205,8 +208,17 @@ export default function LoginPage() {
       </section>
 
       <section className={styles.showcase} aria-label="About CrowdPulse">
+        <span className={`${styles.blob} ${styles.blobA} float-slow`} aria-hidden />
+        <span className={`${styles.blob} ${styles.blobB} float-slow`} aria-hidden />
         <div className={styles.showcaseInner}>
-          <h2 className={styles.showTitle}>See crowd risk building up, zone by zone.</h2>
+          <div className={styles.pills}>
+            <span>People counting</span>
+            <span>Explainable risk</span>
+            <span>What-if planning</span>
+          </div>
+          <h2 className={styles.showTitle}>
+            See crowd risk building up, <span className="text-gradient">zone by zone.</span>
+          </h2>
           <p className={styles.showLead}>
             CrowdPulse counts people in CCTV footage, measures density and movement in each zone, and explains every
             alert before you act on it.
