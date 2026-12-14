@@ -3,7 +3,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
-import { BAND_META, BandShape } from "@/components/console/ui";
 import styles from "./login.module.css";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -29,47 +28,11 @@ function EyeIcon({ off }: { off: boolean }) {
 }
 
 /** Small preview of the product: a venue plan with the four labelled risk bands. */
-function VenuePreview() {
-  const zones = [
-    { code: "A", name: "North concourse", band: "green" as const, score: 24, x: 0, y: 0, w: 56, h: 44 },
-    { code: "B", name: "East stand", band: "yellow" as const, score: 47, x: 58, y: 0, w: 42, h: 44 },
-    { code: "C", name: "South gate", band: "orange" as const, score: 68, x: 0, y: 46, w: 40, h: 54 },
-    { code: "D", name: "West exit", band: "red" as const, score: 84, x: 42, y: 46, w: 58, h: 54 },
-  ];
-  return (
-    <div className={styles.preview} aria-hidden>
-      <div className={styles.previewHead}>
-        <span>Live venue map</span>
-        <span className={styles.previewLive}>
-          <i /> Live
-        </span>
-      </div>
-      <div className={styles.plan}>
-        {zones.map((z) => {
-          const m = BAND_META[z.band];
-          return (
-            <div
-              key={z.code}
-              className={styles.zone}
-              style={{ left: `${z.x}%`, top: `${z.y}%`, width: `${z.w}%`, height: `${z.h}%`, background: m.tintHex, borderColor: m.hex }}
-            >
-              <div className={styles.zoneCard}>
-                <div className={styles.zoneTop}>
-                  <b>Zone {z.code}</b>
-                  <span style={{ color: m.textHex }}>{z.score}</span>
-                </div>
-                <div className={styles.zoneBand} style={{ color: m.textHex }}>
-                  <BandShape band={z.band} size={9} /> {m.label}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <p className={styles.previewNote}>Illustration only. Sign in to see your venue.</p>
-    </div>
-  );
-}
+const FEATURES = [
+  { n: "01", title: "Count people", text: "Detects and tracks every person in your CCTV clip, zone by zone." },
+  { n: "02", title: "Explain the risk", text: "Scores each zone from 0 to 100 and shows which factors raised it." },
+  { n: "03", title: "Decide what to do", text: "Recommends actions, logs every decision and lets you test what-if scenarios." },
+];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -211,11 +174,6 @@ export default function LoginPage() {
         <span className={`${styles.blob} ${styles.blobA} float-slow`} aria-hidden />
         <span className={`${styles.blob} ${styles.blobB} float-slow`} aria-hidden />
         <div className={styles.showcaseInner}>
-          <div className={styles.pills}>
-            <span>People counting</span>
-            <span>Explainable risk</span>
-            <span>What-if planning</span>
-          </div>
           <h2 className={styles.showTitle}>
             See crowd risk building up, <span className="text-gradient">zone by zone.</span>
           </h2>
@@ -223,17 +181,17 @@ export default function LoginPage() {
             CrowdPulse counts people in CCTV footage, measures density and movement in each zone, and explains every
             alert before you act on it.
           </p>
-          <VenuePreview />
-          <ul className={styles.bands}>
-            {(["green", "yellow", "orange", "red"] as const).map((b) => (
-              <li key={b} style={{ color: BAND_META[b].textHex }}>
-                <BandShape band={b} size={10} />
+          <ol className={styles.features}>
+            {FEATURES.map((f) => (
+              <li key={f.n} className={styles.feature}>
+                <span className={styles.featureNum}>{f.n}</span>
                 <span>
-                  <b>{BAND_META[b].label}</b> {BAND_META[b].range}
+                  <b>{f.title}</b>
+                  <span>{f.text}</span>
                 </span>
               </li>
             ))}
-          </ul>
+          </ol>
         </div>
       </section>
     </main>

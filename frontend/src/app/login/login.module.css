@@ -63,57 +63,31 @@
 .blobA { width: 420px; height: 420px; right: -120px; top: -120px; background: rgb(var(--c-accent-2) / 0.28); }
 .blobB { width: 360px; height: 360px; left: -100px; bottom: -140px; background: rgb(var(--c-accent-3) / 0.22); animation-delay: -4s; }
 .showcaseInner { position: relative; width: 100%; max-width: 580px; }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.pills span {
-  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  color: rgb(var(--c-accent)); background: rgb(255 255 255 / 0.75);
-  border: 1px solid rgb(var(--c-accent) / 0.18); backdrop-filter: blur(6px);
-}
 .showTitle { font-family: "Space Grotesk", system-ui, sans-serif; font-size: clamp(30px, 3.2vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: -0.03em; }
 .showLead { margin-top: 12px; font-size: 15px; line-height: 1.6; color: rgb(var(--c-mist)); }
-
-.preview {
-  margin-top: 28px; padding: 18px; border-radius: 22px;
-  border: 1px solid rgb(255 255 255 / 0.9); background: rgb(255 255 255 / 0.85);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 30px 60px -20px rgb(var(--c-accent) / 0.35), 0 2px 6px rgb(30 27 75 / 0.06);
-  transform: perspective(1200px) rotateX(4deg) rotateY(-6deg);
-  transition: transform 400ms ease;
-}
-.preview:hover { transform: perspective(1200px) rotateX(0) rotateY(0); }
-.previewHead { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
-.previewLive { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: rgb(var(--c-mist)); }
-.previewLive i { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--c-green)); }
-.plan {
-  position: relative; height: 240px; border-radius: 14px;
-  background-color: rgb(var(--c-canvas));
-  background-image: linear-gradient(rgb(var(--c-line)) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--c-line)) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-.zone {
-  position: absolute; display: grid; place-items: center;
-  border: 1.5px solid; border-radius: 8px;
-}
-.zoneCard {
-  min-width: 104px; padding: 6px 9px; border-radius: 10px;
-  background: #fff; border: 1px solid rgb(var(--c-line)); font-size: 12px;
-  box-shadow: 0 4px 12px -4px rgb(30 27 75 / 0.15);
-}
-.zoneTop { display: flex; justify-content: space-between; gap: 8px; }
-.zoneTop span { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 700; }
-.zoneBand { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-weight: 600; }
-.previewNote { margin-top: 10px; font-size: 12px; color: rgb(var(--c-mist)); }
-
-.bands { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 20px; font-size: 13px; }
-.bands li { display: flex; align-items: center; gap: 6px; }
-.bands b { font-weight: 600; }
-
-@media (prefers-reduced-motion: reduce) {
-  .preview, .preview:hover { transform: none; }
-}
 
 @media (max-width: 900px) {
   .page { grid-template-columns: minmax(0, 1fr); }
   .formSide { min-height: auto; border-right: 0; border-bottom: 1px solid rgb(var(--c-line)); }
   .formWrap { padding: 40px 0; }
 }
+
+/* ── feature steps on the showcase side ── */
+.features { display: grid; gap: 14px; margin-top: 32px; }
+.feature {
+  display: flex; align-items: flex-start; gap: 16px;
+  padding: 18px 20px; border-radius: 18px;
+  background: rgb(255 255 255 / 0.8); border: 1px solid rgb(255 255 255 / 0.95);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 34px -18px rgb(var(--c-accent) / 0.4);
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+.feature:hover { transform: translateX(4px); box-shadow: 0 18px 40px -18px rgb(var(--c-accent) / 0.55); }
+.feature b { display: block; font-family: "Space Grotesk", system-ui, sans-serif; font-size: 17px; font-weight: 700; }
+.feature span span { display: block; margin-top: 3px; font-size: 14px; line-height: 1.5; color: rgb(var(--c-mist)); }
+.featureNum {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+  background: var(--grad-brand); color: #fff;
+  font-family: "Space Grotesk", system-ui, sans-serif; font-weight: 700; font-size: 15px;
+}
+@media (prefers-reduced-motion: reduce) { .feature:hover { transform: none; } }
