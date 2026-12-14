@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 // Light theme only: tell the browser so form controls and scrollbars never switch to dark.
 export const viewport: Viewport = {
   colorScheme: "only light",
-  themeColor: "#f6f6fc",
+  themeColor: "#f5f8fc",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

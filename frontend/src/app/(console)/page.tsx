@@ -16,8 +16,8 @@ import { Donut } from "@/components/overview/Donut";
 import { PipelineSteps, Step } from "@/components/overview/PipelineSteps";
 import { RecentActivity } from "@/components/overview/RecentActivity";
 
-// Brand hues only (indigo, violet, sky, grey): risk colours stay reserved for risk bands.
-const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent-2))", "rgb(var(--c-accent-3))", "rgb(var(--c-mist) / 0.45)"];
+// Brand hues only (blue, ocean blue, cyan, grey): risk colours stay reserved for risk bands.
+const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent-2))", "rgb(var(--c-accent-4))", "rgb(var(--c-mist) / 0.45)"];
 
 /** One sentence that tells the operator the state of the venue right now. */
 function StatusBanner() {

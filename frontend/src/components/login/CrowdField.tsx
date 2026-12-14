@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 
 /**
  * Decorative, animated "crowd" for the sign-in page: hundreds of dots drift along a
- * flowing field like people moving through a venue. Dots glow from indigo to magenta
+ * flowing field like people moving through a venue. Dots glow from blue to cyan
  * where they bunch up, close neighbours are linked, the pointer pushes people aside,
  * and a heartbeat ring pulses out from the densest spot every few seconds.
  * Purely visual: it shows no measured data. Light theme only.

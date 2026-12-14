@@ -88,7 +88,7 @@
   position: relative; border-radius: 28px; padding: 36px 34px 30px;
   background: rgb(255 255 255 / 0.78);
   backdrop-filter: blur(22px) saturate(1.5);
-  box-shadow: 0 40px 80px -30px rgb(var(--c-accent) / 0.45), 0 2px 8px rgb(30 27 75 / 0.06);
+  box-shadow: 0 40px 80px -30px rgb(var(--c-accent) / 0.45), 0 2px 8px rgb(12 25 48 / 0.06);
 }
 .card::before {
   content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: 30px;

@@ -8,7 +8,7 @@ import { BAND_META, Empty, Skeleton } from "@/components/console/ui";
 const INK = "#141230";
 const MIST = "#585a7a";
 const LINE = "#e4e3f2";
-const ACCENT = "rgb(var(--c-accent-3))";
+const ACCENT = "rgb(var(--c-accent-4))";
 const SCORE = "rgb(var(--c-accent))";
 
 /** Risk score and density over time for the busiest zone, with the four risk bands shaded behind. */
@@ -100,7 +100,7 @@ export function TrendChart({ height = 280 }: { height?: number }) {
                     borderRadius: 12,
                     color: INK,
                     fontSize: 12,
-                    boxShadow: "0 8px 24px rgb(30 27 75 / 0.14)",
+                    boxShadow: "0 8px 24px rgb(12 25 48 / 0.14)",
                   }}
                   labelFormatter={(v) => (typeof v === "number" ? `t = ${v.toFixed(1)} s` : String(v))}
                   formatter={(value: number, name: string) => [Number(value).toFixed(2), name]}

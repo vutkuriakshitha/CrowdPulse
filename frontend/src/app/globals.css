@@ -13,19 +13,19 @@
      which would otherwise invert this light UI into a dark one. */
   color-scheme: only light;
 
-  /* "Pulse" identity: electric indigo -> violet, with a sky-blue spark.
+  /* "Ocean" identity: navy -> blue -> cyan (chosen by the user on Dec 14).
      None of these hues is used by a risk band, so risk colours stay unambiguous. */
-  --c-canvas: 246 246 252;      /* page background, cool lavender white */
+  --c-canvas: 245 248 252;      /* page background, cool white */
   --c-panel: 255 255 255;       /* cards */
-  --c-soft: 241 240 251;        /* subtle fills, inputs */
-  --c-line: 228 227 242;        /* soft borders */
-  --c-ink: 20 18 48;            /* main text, deep ink-navy */
-  --c-mist: 88 90 122;          /* secondary text (AA on white) */
-  --c-accent: 79 70 229;        /* indigo */
-  --c-accent-2: 124 58 237;     /* violet */
-  --c-accent-3: 14 165 233;     /* sky */
-  --c-accent-4: 192 38 211;     /* gradient end */
-  --c-accent-soft: 238 237 255;
+  --c-soft: 237 243 250;        /* subtle fills, inputs */
+  --c-line: 222 230 240;        /* soft borders */
+  --c-ink: 12 25 48;            /* main text, deep navy */
+  --c-mist: 78 94 117;          /* secondary text (AA on white) */
+  --c-accent: 29 78 216;        /* blue */
+  --c-accent-2: 2 132 199;      /* ocean blue */
+  --c-accent-3: 30 58 138;      /* navy */
+  --c-accent-4: 6 182 212;      /* cyan, gradient end */
+  --c-accent-soft: 231 241 253;
   --c-on-accent: 255 255 255;
 
   /* Risk bands: text/stroke colours are dark enough to read on white (WCAG AA). */
@@ -43,8 +43,8 @@
 
   --grad-brand: linear-gradient(135deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent-2)) 60%, rgb(var(--c-accent-4)) 100%);
   --grad-spark: linear-gradient(90deg, rgb(var(--c-accent-3)), rgb(var(--c-accent)) 45%, rgb(var(--c-accent-2)));
-  --shadow-card: 0 1px 2px rgb(30 27 75 / 0.04), 0 4px 16px -4px rgb(30 27 75 / 0.08);
-  --shadow-lift: 0 2px 4px rgb(30 27 75 / 0.05), 0 18px 40px -12px rgb(var(--c-accent) / 0.25);
+  --shadow-card: 0 1px 2px rgb(12 25 48 / 0.04), 0 4px 16px -4px rgb(12 25 48 / 0.08);
+  --shadow-lift: 0 2px 4px rgb(12 25 48 / 0.05), 0 18px 40px -12px rgb(var(--c-accent) / 0.25);
 }
 
 html {
@@ -182,12 +182,12 @@ body {
   .btn-primary {
     background: var(--grad-brand);
     color: rgb(var(--c-on-accent));
-    box-shadow: 0 1px 2px rgb(30 27 75 / 0.15), 0 8px 20px -6px rgb(var(--c-accent) / 0.55);
+    box-shadow: 0 1px 2px rgb(12 25 48 / 0.15), 0 8px 20px -6px rgb(var(--c-accent) / 0.55);
   }
   .btn-primary:hover:not(:disabled) {
     transform: translateY(-1px);
     filter: brightness(1.06) saturate(1.05);
-    box-shadow: 0 2px 4px rgb(30 27 75 / 0.15), 0 14px 28px -8px rgb(var(--c-accent) / 0.6);
+    box-shadow: 0 2px 4px rgb(12 25 48 / 0.15), 0 14px 28px -8px rgb(var(--c-accent) / 0.6);
   }
   .btn-primary:active:not(:disabled) { transform: translateY(0); }
   .btn-outline {

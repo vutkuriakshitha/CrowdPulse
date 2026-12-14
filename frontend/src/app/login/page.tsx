@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
-import { CrowdField } from "@/components/login/CrowdField";
+import { BACKDROPS, BackdropKind, LoginBackdrop } from "@/components/login/Backdrops";
 import styles from "./login.module.css";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -39,6 +39,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
+  // Background animation; ?anim=crowd|aurora|radar|waves previews the others.
+  const [anim, setAnim] = useState<BackdropKind>("crowd");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("anim") as BackdropKind | null;
+    if (q && BACKDROPS.includes(q)) setAnim(q);
+  }, []);
+
   useEffect(() => {
     if (getToken()) router.replace("/");
   }, [router]);
@@ -64,7 +71,7 @@ export default function LoginPage() {
 
   return (
     <main className={styles.page}>
-      <CrowdField className={styles.field} />
+      <LoginBackdrop key={anim} kind={anim} className={styles.field} />
       <div className={styles.wash} aria-hidden />
 
       <header className={styles.top}>
