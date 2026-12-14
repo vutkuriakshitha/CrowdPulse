@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
+import { CrowdField } from "@/components/login/CrowdField";
 import styles from "./login.module.css";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -26,13 +27,6 @@ function EyeIcon({ off }: { off: boolean }) {
     </svg>
   );
 }
-
-/** Small preview of the product: a venue plan with the four labelled risk bands. */
-const FEATURES = [
-  { n: "01", title: "Count people", text: "Detects and tracks every person in your CCTV clip, zone by zone." },
-  { n: "02", title: "Explain the risk", text: "Scores each zone from 0 to 100 and shows which factors raised it." },
-  { n: "03", title: "Decide what to do", text: "Recommends actions, logs every decision and lets you test what-if scenarios." },
-];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -70,130 +64,147 @@ export default function LoginPage() {
 
   return (
     <main className={styles.page}>
-      <section className={styles.formSide} aria-labelledby="login-title">
+      <CrowdField className={styles.field} />
+      <div className={styles.wash} aria-hidden />
+
+      <header className={styles.top}>
         <div className={styles.brand}>
           <Logo />
-          <div>
-            <div className={styles.brandName}>
-              Crowd<span className="text-gradient">Pulse</span>
-            </div>
-            <div className={styles.brandSub}>Crowd safety control room</div>
+          <div className={styles.brandName}>
+            Crowd<span className="text-gradient">Pulse</span>
           </div>
         </div>
+        <span className={styles.topNote}>Crowd safety control room</span>
+      </header>
 
-        <div className={styles.formWrap}>
+      <section className={styles.hero} aria-label="About CrowdPulse">
+        <p className={styles.kickerBig}>
+          <span className={styles.kickerDot} aria-hidden /> AI crowd safety · built for huge gatherings
+        </p>
+        <h2 className={styles.giant}>
+          <span className={styles.line1}>Every crowd</span>
+          <span className={styles.line2}>
+            has a <span className={styles.pulseWord}>pulse.</span>
+          </span>
+        </h2>
+        <svg className={styles.ekg} viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
+          <defs>
+            <linearGradient id="ekg-g" x1="0" x2="1">
+              <stop offset="0" stopColor="#0ea5e9" stopOpacity="0" />
+              <stop offset="0.25" stopColor="#4f46e5" />
+              <stop offset="0.7" stopColor="#7c3aed" />
+              <stop offset="1" stopColor="#c026d3" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            className={styles.ekgPath}
+            d="M0 70 H360 l22 -40 30 84 36 -110 34 112 24 -66 18 20 H760 l14 -22 20 44 22 -50 18 28 H1200"
+          />
+        </svg>
+        <p className={styles.heroLead}>
+          Watch it, read it, act on it. CrowdPulse counts people in CCTV footage, explains every rise in risk zone by zone,
+          and tells your team what to do next.
+        </p>
+      </section>
+
+      <section className={styles.cardWrap} aria-labelledby="login-title">
+        <div className={styles.card}>
           <div className={`eyebrow ${styles.kicker}`}>Control room access</div>
           <h1 id="login-title" className={styles.title}>
             Welcome back
           </h1>
-          <p className={styles.lead}>Use your control-room account to monitor crowd density and respond to risk alerts.</p>
+          <p className={styles.lead}>Sign in to monitor crowd density and respond to risk alerts.</p>
 
-          <form onSubmit={onSubmit} noValidate className={styles.form}>
-            <div>
-              <label htmlFor="cp-username" className="field-label">
-                Username
-              </label>
-              <input
-                ref={userRef}
-                id="cp-username"
-                name="username"
-                type="text"
-                autoComplete="username"
-                autoFocus
-                className={`field ${userErr ? styles.invalid : ""}`}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. tsp.operator"
-                aria-invalid={!!userErr}
-                aria-describedby={userErr ? "cp-username-err" : undefined}
-                disabled={loading}
-              />
-              {userErr && (
-                <p id="cp-username-err" className={styles.fieldErr}>
-                  {userErr}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="cp-password" className="field-label">
-                Password
-              </label>
-              <div className={styles.passWrap}>
+            <form onSubmit={onSubmit} noValidate className={styles.form}>
+              <div>
+                <label htmlFor="cp-username" className="field-label">
+                  Username
+                </label>
                 <input
-                  ref={passRef}
-                  id="cp-password"
-                  name="password"
-                  type={show ? "text" : "password"}
-                  autoComplete="current-password"
-                  className={`field ${styles.passInput} ${passErr ? styles.invalid : ""}`}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Your password"
-                  aria-invalid={!!passErr}
-                  aria-describedby={passErr ? "cp-password-err" : undefined}
+                  ref={userRef}
+                  id="cp-username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  autoFocus
+                  className={`field ${userErr ? styles.invalid : ""}`}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="e.g. tsp.operator"
+                  aria-invalid={!!userErr}
+                  aria-describedby={userErr ? "cp-username-err" : undefined}
                   disabled={loading}
                 />
-                <button
-                  type="button"
-                  className={styles.eye}
-                  onClick={() => setShow((s) => !s)}
-                  aria-label={show ? "Hide password" : "Show password"}
-                  aria-pressed={show}
-                >
-                  <EyeIcon off={!show} />
-                </button>
+                {userErr && (
+                  <p id="cp-username-err" className={styles.fieldErr}>
+                    {userErr}
+                  </p>
+                )}
               </div>
-              {passErr && (
-                <p id="cp-password-err" className={styles.fieldErr}>
-                  {passErr}
-                </p>
-              )}
-            </div>
 
-            <div aria-live="polite">{apiError && <p className={styles.apiErr}>{apiError}</p>}</div>
+              <div>
+                <label htmlFor="cp-password" className="field-label">
+                  Password
+                </label>
+                <div className={styles.passWrap}>
+                  <input
+                    ref={passRef}
+                    id="cp-password"
+                    name="password"
+                    type={show ? "text" : "password"}
+                    autoComplete="current-password"
+                    className={`field ${styles.passInput} ${passErr ? styles.invalid : ""}`}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Your password"
+                    aria-invalid={!!passErr}
+                    aria-describedby={passErr ? "cp-password-err" : undefined}
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    className={styles.eye}
+                    onClick={() => setShow((s) => !s)}
+                    aria-label={show ? "Hide password" : "Show password"}
+                    aria-pressed={show}
+                  >
+                    <EyeIcon off={!show} />
+                  </button>
+                </div>
+                {passErr && (
+                  <p id="cp-password-err" className={styles.fieldErr}>
+                    {passErr}
+                  </p>
+                )}
+              </div>
 
-            <button type="submit" className={`btn-primary ${styles.submit}`} disabled={loading}>
-              {loading ? (
-                <>
-                  <span className="spinner spinner-on-accent" aria-hidden /> Signing in…
-                </>
-              ) : (
-                "Sign in"
-              )}
-            </button>
-          </form>
+              <div aria-live="polite">{apiError && <p className={styles.apiErr}>{apiError}</p>}</div>
 
-          <p className={styles.note}>Access is role-based: operators review alerts, administrators also manage video ingest.</p>
+              <button type="submit" className={`btn-primary ${styles.submit}`} disabled={loading}>
+                {loading ? (
+                  <>
+                    <span className="spinner spinner-on-accent" aria-hidden /> Signing in…
+                  </>
+                ) : (
+                  "Sign in"
+                )}
+              </button>
+            </form>
+
+          <p className={styles.note}>Operators review alerts. Administrators also manage video ingest.</p>
         </div>
-
-        <footer className={styles.footer}>CrowdPulse · AI crowd density and stampede-risk early warning</footer>
       </section>
 
-      <section className={styles.showcase} aria-label="About CrowdPulse">
-        <span className={`${styles.blob} ${styles.blobA} float-slow`} aria-hidden />
-        <span className={`${styles.blob} ${styles.blobB} float-slow`} aria-hidden />
-        <div className={styles.showcaseInner}>
-          <h2 className={styles.showTitle}>
-            See crowd risk building up, <span className="text-gradient">zone by zone.</span>
-          </h2>
-          <p className={styles.showLead}>
-            CrowdPulse counts people in CCTV footage, measures density and movement in each zone, and explains every
-            alert before you act on it.
-          </p>
-          <ol className={styles.features}>
-            {FEATURES.map((f) => (
-              <li key={f.n} className={styles.feature}>
-                <span className={styles.featureNum}>{f.n}</span>
-                <span>
-                  <b>{f.title}</b>
-                  <span>{f.text}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
+      <div className={styles.ticker} aria-hidden>
+        <div className={styles.tickerTrack}>
+          {[0, 1].map((k) => (
+            <span key={k}>
+              People counting <i>✦</i> Explainable risk <i>✦</i> Live venue map <i>✦</i> Decision queue <i>✦</i> What-if
+              simulation <i>✦</i> Incident reports <i>✦</i>{" "}
+            </span>
+          ))}
         </div>
-      </section>
+      </div>
     </main>
   );
 }
