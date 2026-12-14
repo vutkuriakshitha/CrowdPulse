@@ -8,7 +8,7 @@ import { featureLabel } from "@/components/risk/featureLabels";
 
 function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
-    <div className="rounded-xl border border-line bg-soft/50 px-3 py-2.5">
+    <div className="rounded-lg border border-line bg-soft/40 px-3 py-2.5">
       <div className="text-xs text-mist">{label}</div>
       <div className="mt-0.5 font-mono text-lg font-semibold text-ink tabular-nums">
         {value}
@@ -75,7 +75,7 @@ export function ZoneDetailPanel({ zone }: { zone: TwinZoneCard | null }) {
 
   return (
     <div className="panel overflow-hidden">
-      <div className={clsx("flex items-start justify-between gap-3 border-b border-line px-5 py-4", meta.tint)}>
+      <div className="flex items-start justify-between gap-3 border-b border-l-4 border-line px-5 py-4" style={{ borderLeftColor: meta.hex }}>
         <div className="min-w-0">
           <div className="text-xs text-mist">Zone {zone.zone.code}</div>
           <h2 className="truncate text-lg font-semibold text-ink">{zone.zone.name}</h2>
@@ -85,7 +85,7 @@ export function ZoneDetailPanel({ zone }: { zone: TwinZoneCard | null }) {
         </div>
         <div className="text-right">
           <div className="text-xs text-mist">Risk score</div>
-          <div className={clsx("font-mono text-4xl font-semibold leading-none tabular-nums", meta.text)}>
+          <div className={clsx("text-4xl font-semibold leading-none tracking-tight tabular-nums", meta.text)}>
             {band === "none" ? "—" : Math.round(zone.risk.dcrs)}
           </div>
           <div className="mt-1 text-[11px] text-mist">out of 100</div>

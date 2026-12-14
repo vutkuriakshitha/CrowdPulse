@@ -10,13 +10,13 @@ export function PipelineSteps({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => (
         <li key={s.title} className="relative flex items-center gap-3 sm:flex-col sm:gap-2 sm:text-center">
           {i > 0 && (
-            <span className={clsx("absolute right-1/2 top-[17px] hidden h-0.5 w-full sm:block", s.state === "waiting" ? "bg-line" : "bg-accent/50")} aria-hidden />
+            <span className={clsx("absolute right-1/2 top-[17px] hidden h-0.5 w-full sm:block", s.state === "waiting" ? "bg-line" : "bg-spark")} aria-hidden />
           )}
           <span
             className={clsx(
-              "relative z-[1] flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 text-sm font-semibold",
-              s.state === "done" && "border-accent bg-accent text-on-accent",
-              s.state === "current" && "border-accent bg-panel text-accent",
+              "relative z-[1] flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 font-display text-sm font-semibold transition-transform",
+              s.state === "done" && "bg-brand border-transparent text-on-accent shadow-glow",
+              s.state === "current" && "ring-pulse border-accent bg-panel text-accent",
               s.state === "waiting" && "border-line bg-panel text-mist",
             )}
           >

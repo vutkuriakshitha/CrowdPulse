@@ -39,7 +39,7 @@ export function DecisionLog({ refreshKey = 0 }: { refreshKey?: number }) {
   return (
     <section className="panel">
       <div className="border-b border-line px-5 py-3.5">
-        <h2 className="text-[15px] font-semibold text-ink">Decision log</h2>
+        <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Decision log</h2>
         <p className="mt-0.5 text-xs text-mist">Every accepted or dismissed action, who decided, and what triggered it. Saved permanently.</p>
       </div>
       {rows === null && !error ? (

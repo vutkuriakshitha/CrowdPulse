@@ -99,7 +99,7 @@ export function WhatIfPanel({ venue, zones }: Props) {
     <div className="grid gap-6 xl:grid-cols-12">
       <section className="panel xl:col-span-5">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-ink">Build a scenario</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Build a scenario</h2>
           <p className="mt-0.5 text-xs text-mist">
             Starts from the people and trend measured in the analysed video, for {venue?.name || "this venue"}.
           </p>
@@ -109,14 +109,14 @@ export function WhatIfPanel({ venue, zones }: Props) {
 
           <div>
             <div className="field-label">Quick scenarios</div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {presets.map((p) => (
                 <button
                   key={p.key}
                   type="button"
                   onClick={() => run(p.scenario)}
                   disabled={loading || noData}
-                  className="rounded-xl border border-line bg-panel px-3 py-2.5 text-left transition-colors hover:border-accent/60 hover:bg-accent-soft/40 disabled:opacity-50"
+                  className="rounded-lg border border-line bg-panel px-3 py-2.5 text-left transition-colors hover:border-accent/60 hover:bg-accent-soft/40 disabled:opacity-50"
                 >
                   <div className="text-sm font-semibold text-ink">{p.label}</div>
                   <div className="mt-0.5 text-xs text-mist">{p.hint}</div>
@@ -192,7 +192,7 @@ export function WhatIfPanel({ venue, zones }: Props) {
 
       <section className="panel xl:col-span-7">
         <div className="border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-ink">Predicted outcome{ran ? `: ${ran.name}` : ""}</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Predicted outcome{ran ? `: ${ran.name}` : ""}</h2>
           <p className="mt-0.5 text-xs text-mist">Highest zone risk score (0-100) in {ran?.horizon_minutes ?? horizon} minutes</p>
         </div>
         {!result ? (
@@ -203,16 +203,16 @@ export function WhatIfPanel({ venue, zones }: Props) {
           <div className="space-y-6 p-5">
             <div className={clsx("grid gap-3", changed ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
               {changed && base != null && (
-                <div className="rounded-xl border border-line bg-soft/50 p-4">
+                <div className="rounded-lg border border-line bg-soft/50 p-4">
                   <div className="text-xs text-mist">If nothing changes</div>
-                  <div className="mt-1 font-mono text-3xl font-semibold text-ink">{base.toFixed(0)}</div>
+                  <div className="mt-1 font-display text-4xl font-semibold text-ink">{base.toFixed(0)}</div>
                   <div className="mt-2"><RiskBadge band={bandOfScore(base)} size="sm" /></div>
                 </div>
               )}
               {peak != null && (
-                <div className={clsx("rounded-xl border p-4", BAND_META[bandOfScore(peak)].tint, BAND_META[bandOfScore(peak)].border)}>
+                <div className={clsx("rounded-lg border p-4", BAND_META[bandOfScore(peak)].tint, BAND_META[bandOfScore(peak)].border)}>
                   <div className="text-xs text-mist">{changed ? "With this change" : changedInput ? "Risk score (this change does not move it)" : "If the measured trend continues"}</div>
-                  <div className={clsx("mt-1 font-mono text-3xl font-semibold", BAND_META[bandOfScore(peak)].text)}>
+                  <div className={clsx("mt-1 font-display text-4xl font-semibold", BAND_META[bandOfScore(peak)].text)}>
                     {peak.toFixed(0)}
                     {changed && Math.abs(delta) >= 0.5 && (
                       <span className="ml-2 text-base font-medium">({delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(0)})</span>
@@ -237,7 +237,7 @@ export function WhatIfPanel({ venue, zones }: Props) {
             {(result.zone_risks || []).length > 0 && (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-ink">Zone by zone</h3>
-                <div className="overflow-x-auto rounded-xl border border-line">
+                <div className="overflow-x-auto rounded-lg border border-line">
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -314,7 +314,7 @@ export function WhatIfPanel({ venue, zones }: Props) {
               </div>
             )}
 
-            <details className="rounded-xl border border-line bg-soft/40 px-4 py-3 text-xs text-mist">
+            <details className="rounded-lg border border-line bg-soft/40 px-4 py-3 text-xs text-mist">
               <summary className="cursor-pointer text-sm font-medium text-ink">How this is predicted</summary>
               <ul className="mt-2 list-disc space-y-1 pl-4">
                 <li>Starts from the people, density and trend measured in the analysed video, per zone.</li>

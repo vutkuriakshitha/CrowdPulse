@@ -94,7 +94,7 @@ export function ReportPanel({ venueName }: Props) {
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">After-action incident report</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />After-action incident report</h2>
           <p className="mt-0.5 text-xs text-mist">Built from the live map, alert timeline and the decisions operators took</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -140,7 +140,7 @@ export function ReportPanel({ venueName }: Props) {
         )}
 
         {md ? (
-          <article className="mx-auto max-w-3xl rounded-xl border border-line bg-panel px-6 py-5">
+          <article className="mx-auto max-w-3xl rounded-lg border border-line bg-panel px-6 py-5">
             <MarkdownView md={md} />
           </article>
         ) : (

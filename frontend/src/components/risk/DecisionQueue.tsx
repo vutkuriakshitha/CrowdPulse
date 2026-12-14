@@ -75,7 +75,7 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
     <section className="panel flex flex-col">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Decision queue</h2>
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Decision queue</h2>
           <p className="mt-0.5 text-xs text-mist">Actions for zones at High risk or heading to crush-risk density, with what to do and by when. Every choice is logged.</p>
         </div>
         <span className={clsx("chip", pendingCount > 0 && "!border-signal-orange/40 !bg-tint-orange !text-signal-orange")}>
@@ -92,7 +92,7 @@ export function DecisionQueue({ alerts, onAcked, limit = 6, compact = false }: P
           const labels = topLabels(a);
           const actions = (a.actions || []).slice(0, compact ? 3 : 6);
           return (
-            <article key={a.id} className={clsx("overflow-hidden rounded-xl border bg-panel", m.border)}>
+            <article key={a.id} className={clsx("overflow-hidden rounded-lg border bg-panel", m.border)}>
               <header className={clsx("flex flex-wrap items-center justify-between gap-2 px-4 py-3", m.tint)}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-ink">Zone {a.zone_code}</span>

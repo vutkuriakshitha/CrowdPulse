@@ -16,15 +16,15 @@ import { Donut } from "@/components/overview/Donut";
 import { PipelineSteps, Step } from "@/components/overview/PipelineSteps";
 import { RecentActivity } from "@/components/overview/RecentActivity";
 
-// Neutral shades of the one accent colour: risk colours stay reserved for risk bands.
-const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent) / 0.65)", "rgb(var(--c-accent) / 0.4)", "rgb(var(--c-mist) / 0.55)"];
+// Brand hues only (blue, ocean blue, cyan, grey): risk colours stay reserved for risk bands.
+const SHADES = ["rgb(var(--c-accent))", "rgb(var(--c-accent-2))", "rgb(var(--c-accent-4))", "rgb(var(--c-mist) / 0.45)"];
 
 /** One sentence that tells the operator the state of the venue right now. */
 function StatusBanner() {
   const { snap, maxRisk, peakZone, monitoredCount, openAlerts, loading } = useConsole();
   const total = snap?.zones?.length ?? 0;
 
-  if (loading && !snap) return <Skeleton className="h-[88px] w-full rounded-2xl" />;
+  if (loading && !snap) return <Skeleton className="h-[76px] w-full rounded-lg" />;
 
   const band = monitoredCount ? bandOfScore(maxRisk) : "none";
   const m = BAND_META[band];
@@ -42,24 +42,31 @@ function StatusBanner() {
       }`;
 
   return (
-    <section className={clsx("flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-5 py-4", m.tint, m.border)}>
-      <div className="flex min-w-0 items-center gap-4">
-        <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-panel sm:flex">
-          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={22} className={m.text} />
+    <section className="panel status-hero flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+      <svg className="status-hero-line pointer-events-none absolute right-40 top-1/2 h-24 w-[420px] -translate-y-1/2 text-white/15" viewBox="0 0 420 100" fill="none" aria-hidden>
+        <path d="M0 58h150l14-30 22 62 24-84 24 86 18-52 12 18h156" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <div className="relative flex min-w-0 items-center gap-4">
+        <div className={clsx("relative hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg sm:flex", m.tint, m.text)}>
+          {band !== "none" && band !== "green" && <span className="ring-current absolute inset-0 rounded-lg" aria-hidden />}
+          <Icon name={band === "red" || band === "orange" ? "alert" : "risk"} size={20} />
         </div>
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-ink">{headline}</h2>
-          <p className="mt-0.5 text-sm text-mist">{detail}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-ink">{headline}</h2>
+            {band !== "none" && <RiskBadge band={band} size="sm" />}
+          </div>
+          <p className="mt-0.5 text-[13px] text-mist">{detail}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="relative flex flex-wrap items-center gap-2">
         {openAlerts > 0 && (
           <Link href="/risk" className="btn-primary">
             Review {openAlerts} alert{openAlerts > 1 ? "s" : ""}
           </Link>
         )}
         <Link href="/upload" className={openAlerts > 0 ? "btn-outline" : "btn-primary"}>
-          <Icon name="upload" size={16} /> Analyse a video
+          <Icon name="upload" size={15} /> Analyse a video
         </Link>
       </div>
     </section>
@@ -103,7 +110,7 @@ export default function OverviewPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="fx-stagger space-y-6">
       <StatusBanner />
 
       <Section title="Analysis progress" hint="From camera footage to your decision">
@@ -112,6 +119,7 @@ export default function OverviewPage() {
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Key figures">
         <Kpi
+          featured
           label={proof ? "People in the analysed video" : "People in monitored zones"}
           value={loading && !snap ? "—" : peopleInView.toLocaleString()}
           sub={
@@ -143,7 +151,7 @@ export default function OverviewPage() {
         <div className={clsx("panel p-5 xl:col-span-8", mapFlash && "map-flash-ring")}>
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-semibold text-ink">Live venue map</h2>
+              <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Live venue map</h2>
               <p className="mt-0.5 text-xs text-mist">Each zone shows its risk band, score and people count. Click a zone for details.</p>
             </div>
           </div>

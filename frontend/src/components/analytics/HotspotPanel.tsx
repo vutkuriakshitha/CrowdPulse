@@ -30,7 +30,7 @@ export function HotspotPanel() {
   return (
     <section className="panel">
       <div className="border-b border-line px-5 py-3.5">
-        <h2 className="text-[15px] font-semibold text-ink">Hotspot ranking</h2>
+        <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />Hotspot ranking</h2>
         <p className="mt-0.5 text-xs text-mist">Zones ranked by current risk and past pattern, with the suggested response</p>
       </div>
       {rows === null && !error ? (

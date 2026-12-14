@@ -21,9 +21,9 @@ export const BAND_META: Record<
     bg: "bg-signal-green",
     tint: "bg-tint-green",
     border: "border-signal-green/40",
-    hex: "#15803d",
-    textHex: "#15803d",
-    tintHex: "#dcfce7",
+    hex: "rgb(var(--c-green-stroke))",
+    textHex: "rgb(var(--c-green))",
+    tintHex: "rgb(var(--c-green-tint))",
   },
   yellow: {
     label: "Elevated",
@@ -32,9 +32,9 @@ export const BAND_META: Record<
     bg: "bg-signal-yellow",
     tint: "bg-tint-yellow",
     border: "border-signal-yellow/40",
-    hex: "#ca8a04",
-    textHex: "#8a5a00",
-    tintHex: "#fef3c7",
+    hex: "rgb(var(--c-yellow-stroke))",
+    textHex: "rgb(var(--c-yellow))",
+    tintHex: "rgb(var(--c-yellow-tint))",
   },
   orange: {
     label: "High",
@@ -43,9 +43,9 @@ export const BAND_META: Record<
     bg: "bg-signal-orange",
     tint: "bg-tint-orange",
     border: "border-signal-orange/40",
-    hex: "#ea580c",
-    textHex: "#c2410c",
-    tintHex: "#ffedd5",
+    hex: "rgb(var(--c-orange-stroke))",
+    textHex: "rgb(var(--c-orange))",
+    tintHex: "rgb(var(--c-orange-tint))",
   },
   red: {
     label: "Critical",
@@ -54,9 +54,9 @@ export const BAND_META: Record<
     bg: "bg-signal-red",
     tint: "bg-tint-red",
     border: "border-signal-red/40",
-    hex: "#dc2626",
-    textHex: "#b91c1c",
-    tintHex: "#fee2e2",
+    hex: "rgb(var(--c-red-stroke))",
+    textHex: "rgb(var(--c-red))",
+    tintHex: "rgb(var(--c-red-tint))",
   },
   none: {
     label: "No data",
@@ -65,9 +65,9 @@ export const BAND_META: Record<
     bg: "bg-signal-none",
     tint: "bg-tint-none",
     border: "border-line",
-    hex: "#94a3b8",
-    textHex: "#526072",
-    tintHex: "#f1f5f9",
+    hex: "rgb(var(--c-none-stroke))",
+    textHex: "rgb(var(--c-none))",
+    tintHex: "rgb(var(--c-none-tint))",
   },
 };
 
@@ -211,8 +211,8 @@ export function Section({
     <section className={clsx("panel", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-          {hint && <p className="mt-0.5 text-xs text-mist">{hint}</p>}
+          <h2 className="text-[15px] font-semibold text-ink"><span className="title-tick" aria-hidden />{title}</h2>
+          {hint && <p className="mt-0.5 text-[13px] text-mist">{hint}</p>}
         </div>
         {action}
       </div>
@@ -223,15 +223,14 @@ export function Section({
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-soft text-mist">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 8v4M12 16h.01" strokeLinecap="round" />
+    <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+      <div className="empty-icon mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-panel text-mist shadow-card">
+        <svg width="20" height="14" viewBox="0 0 48 34" fill="none" aria-hidden>
+          <path d="M2 19H9l4-11 6 22 6-27 6 28 5-19 3 7h7" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </div>
       <div className="text-sm font-semibold text-ink">{title}</div>
-      {children && <p className="mt-1 max-w-sm text-sm text-mist">{children}</p>}
+      {children && <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-mist">{children}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -243,24 +242,25 @@ export function Kpi({
   sub,
   tone,
   icon,
+  featured,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
   tone?: Band | "accent";
   icon?: ReactNode;
+  /** Filled card in the dark theme; looks like the others in light. */
+  featured?: boolean;
 }) {
-  const valueTone = tone === "accent" ? "text-accent" : tone ? BAND_META[tone].text : "text-ink";
+  const valueTone = tone === "accent" ? "text-accent" : tone && tone !== "none" ? BAND_META[tone].text : "text-ink";
   return (
-    <div className="panel px-5 py-4">
+    <div className={clsx("panel panel-hover px-5 py-4", featured && "kpi-featured")}>
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-medium text-mist">{label}</div>
-        {icon && <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">{icon}</div>}
+        <div className="text-[13px] font-medium text-mist">{label}</div>
+        {icon && <div className="icon-tile h-8 w-8">{icon}</div>}
       </div>
-      <div className={clsx("mt-2 font-mono text-[28px] font-semibold leading-none tracking-tight tabular-nums", valueTone)}>
-        {value}
-      </div>
-      {sub && <div className="mt-2 text-xs text-mist">{sub}</div>}
+      <div className={clsx("mt-2 text-[30px] font-semibold leading-tight tracking-tight tabular-nums", valueTone)}>{value}</div>
+      {sub && <div className="mt-1.5 text-xs text-mist">{sub}</div>}
     </div>
   );
 }
@@ -279,7 +279,7 @@ export function Notice({
     error: "border-signal-red/30 bg-tint-red text-signal-red",
   }[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={clsx("rounded-xl border px-4 py-3 text-sm", cls)}>
+    <div role={tone === "error" ? "alert" : "status"} className={clsx("rounded-lg border px-4 py-3 text-[13px]", cls)}>
       {children}
     </div>
   );
